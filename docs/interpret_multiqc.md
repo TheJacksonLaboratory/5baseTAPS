@@ -20,6 +20,7 @@ The report opens with a **General Statistics** table at the top, followed by cus
 | ↓ | Read Partitioning |
 | ↓ | CpG Methylation: Sample + Controls |
 | ↓ | WGS Coverage |
+| ↓ | Ti/Tv (rastair SNP calls) |
 | ↓ | Variant Calling Summary |
 | ↓ | FastQC (per-section plots) |
 | ↓ | mosdepth (coverage distribution) |
@@ -47,7 +48,7 @@ The top table gives one row per sample with the most important cross-tool metric
 | Variants | bcftools | Total PASS variants (SNPs + INDELs) |
 | SNPs | bcftools | PASS SNPs |
 | INDELs | bcftools | PASS INDELs |
-| Ti/Tv | bcftools | Transition/Transversion ratio |
+| Ti/Tv (rastair) | rastair SNP calls | Transition/Transversion ratio of the rastair SNPs (CpG sites included). The bcftools Ti/Tv of the GATK calls is hidden: those calls exclude CpG sites, so it is not representative |
 
 ---
 
@@ -170,6 +171,22 @@ Shows what fraction of total **raw** reads were assigned to each genome.
 
 ---
 
+## Ti/Tv (rastair SNP calls)
+
+> **Source:** `<sample>.rastair_call.vcf.gz` (SNP records, ALT ≠ `.`) and the reference genome. Written to `<sample>/qc/mqc/<sample>_rastair_titv_mqc.tsv`; the Ti/Tv column of the General Statistics table at the top of the report is the same value.
+
+Rastair is methylation-aware and keeps CpG sites, so its transition/transversion ratio (Ti/Tv) is the one reported for the sample.
+
+| Metric | Expected | Investigate if |
+|--------|----------|---------------|
+| Ti/Tv (all rastair SNPs) | 2.0–2.1 for WGS germline | < 1.8: elevated false-positive rate (transversions); > 2.5: artifacts, for example from the sample or the conversion |
+| Ti/Tv non-CpG | about 1.6–1.8 (lower than the all-SNP value because CpG SNPs are mostly transitions) | Compare samples with each other |
+| Ti/Tv by context (CpG, CHG, CHH, A/T) | differs by context; CpG is clearly the highest | A context far from the other samples |
+
+> In two test samples the rastair Ti/Tv was 2.03 and 2.01 (non-CpG 1.80 and 1.79). The ranges above for non-CpG and by context come from these two samples and from the benchmarking documents; they are not published reference values.
+
+---
+
 ## Variant Calling Summary
 
 > **Source:** bcftools stats on `<sample>.haplotypecaller.filtered-SNP.vcf.gz` (PASS SNPs only, CpG-masked)
@@ -178,10 +195,9 @@ Shows what fraction of total **raw** reads were assigned to each genome.
 |--------|----------|---------------|
 | SNPs | 2.5–3.5M for human WGS (non-CpG only, CpG-masked) | < 1M: severe under-calling; > 5M: likely false positives |
 | INDELs | 0.3–0.5M for human WGS | High INDEL count can indicate alignment artifacts |
-| Ti/Tv ratio | 2.0–2.1 for WGS germline | < 1.8: elevated false-positive rate (transversions); > 2.5: CpG enrichment artifact or filtering issue |
 | Multiallelic sites | < 1% of total variants | High multiallelic % can indicate alignment artifacts at repetitive regions |
 
-> **Ti/Tv context for TAPS:** Because CpG sites are excluded by the CpG mask before GATK runs, the remaining SNP calls are non-CpG variants. CpG transitions (C→T at CpG) normally inflate Ti/Tv in unmasked calls. With the CpG mask applied, Ti/Tv should be close to the genome-wide background of ~2.0–2.1. Values above 2.5 in CpG-masked calls may indicate the mask is not fully removing all TAPS artifacts.
+> **Ti/Tv:** not shown in this table. The Ti/Tv of the sample is reported from the rastair SNP calls (see [Ti/Tv (rastair SNP calls)](#titv-rastair-snp-calls) above). The GATK calls exclude CpG sites (the CpG mask), which are mostly transitions, so their Ti/Tv is not representative and is not comparable with the usual 2.0–2.1. In our test samples it was far higher (about 4–5 for the PASS SNPs), with the excess in C>T and G>A calls at non-CpG cytosines.
 >
 > **Comparison to Illumina DRAGEN:** The 5baseTAPS pipeline has been benchmarked at ~94% F1 vs. DRAGEN 5-base on a >580M-read whole-genome sample. See [benchmarking_vcfs.md](./benchmarking_vcfs.md) for the full concordance table.
 

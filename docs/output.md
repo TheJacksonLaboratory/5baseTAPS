@@ -100,7 +100,9 @@ $OUTDIR/
     │           ├── <sample>_methyl_summary_mqc.tsv
     │           ├── <sample>_methyl_controls_mqc.tsv
     │           ├── <sample>_coverage_metrics_mqc.tsv
-    │           └── <sample>_variant_calling_mqc.tsv
+    │           ├── <sample>_variant_calling_mqc.tsv
+    │           ├── <sample>_rastair_titv_mqc.tsv
+    │           └── <sample>_rastair_titv_gs_mqc.tsv
     └── pipeline_info/
         ├── execution_trace_*.txt
         └── params_*.json
@@ -537,7 +539,9 @@ Three curves (CS, DS, SS) plotted as **total reads allocated to families of size
 | `<s>.duplex_seq_metrics.umi_counts.txt` | `<s>/qc/duplex/` | UMI sequence frequency table |
 | `<s>.duplex_seq_metrics.duplex_umi_counts.txt` | `<s>/qc/duplex/` | Duplex UMI pair frequency table |
 | `<s>.duplex_seq_metrics.duplex_qc.pdf` | `<s>/qc/duplex/` | fgbio duplex QC summary PDF |
-| `<s>.bcftools_stats.txt` | `<s>/qc/variant_call/` | bcftools stats on PASS SNP VCF (Ti/Tv, SNP/INDEL counts, quality) |
+| `<s>.bcftools_stats.txt` | `<s>/qc/variant_call/` | bcftools stats on the filtered SNP VCF (SNP/INDEL counts, quality). Its Ti/Tv is hidden in MultiQC: the CpG-masked GATK calls are not representative; see `<s>_rastair_titv_mqc.tsv` |
+| `<s>_rastair_titv_mqc.tsv` | `<s>/qc/mqc/` | Ti/Tv of the rastair SNP calls: all SNPs, outside CpG and by cytosine context (MultiQC table) |
+| `<s>_rastair_titv_gs_mqc.tsv` | `<s>/qc/mqc/` | The rastair Ti/Tv as a column of the MultiQC General Statistics table |
 | `<s>.dragstr_model.txt` | `<s>/qc/variant_call/` | DRAGEN STR model calibration file (CalibrateDragstrModel) |
 | `<s>.cons.stats` | `<s>/qc/alignment/` | Samtools stats on final consensus BAM (MAPQ ≥ 20; insert size distribution for MultiQC) |
 | `5-baseTAPS_multiqc_report.html` | `report/` | **Integrated QC report** — mapping, duplex, methylation, coverage, variants |

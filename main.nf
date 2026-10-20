@@ -17,6 +17,7 @@ include { FASTQUORUM          } from './workflows/fastquorum'
 include { RASTAIR              } from './workflows/rastair'
 include { GATK_VARIANTCALL as GATK } from './workflows/gatk_variantcall'
 include { MUTECT2_VARIANTCALL as MUTECT2 } from './workflows/mutect2_variantcall'
+include { TAPS_RASTAIR_TITV } from './modules/local/taps_rastair_titv/main'
 include { ANNOTATE_VCF       } from './subworkflows/local/annotate_vcf/main'
 include { TAPS_QC_REPORT      } from './modules/local/taps_qc_report/main'
 include { TAPS_MULTIQC        } from './modules/local/taps_multiqc/main'
@@ -277,6 +278,11 @@ workflow JAXGT_5BASETAPS {
     }
 
     //
+    // MODULE: Ti/Tv of the rastair SNP calls (the Ti/Tv reported in MultiQC; independent of the variant caller)
+    //
+    TAPS_RASTAIR_TITV(RASTAIR.out.rastair_vcf, fasta, fasta_fai)
+
+    //
     // WORKFLOW: Annotated copies of the GATK and rastair VCFs (GRCh38 only) — extra files,
     //   the original VCFs are untouched. Enable with --annotate_vcf.
     //
@@ -317,6 +323,7 @@ workflow JAXGT_5BASETAPS {
     ch_multiqc_inputs = FASTQUORUM.out.multiqc_files
         .mix(RASTAIR.out.multiqc_files)
         .mix(ch_gatk_mqc_files)
+        .mix(TAPS_RASTAIR_TITV.out.mqc.map { it[1] })
         .flatten()
         .collect()
 

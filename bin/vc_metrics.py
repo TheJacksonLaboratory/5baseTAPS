@@ -91,9 +91,9 @@ def main():
         "  exclude positions where TAPS 5mC→T conversion could be mistaken for a",
         "  C>T single nucleotide variant.",
         "",
-        "  **Ti/Tv ratio:** transition/transversion ratio. Expected ~2.0–2.1 for",
-        "  whole-genome germline SNPs in a typical human sample. Lower values may",
-        "  indicate false-positive calls; higher values can indicate CpG enrichment.",
+        "  **Ti/Tv:** not shown here. The Ti/Tv of the sample is reported from the",
+        "  rastair SNP calls (section 'Ti/Tv (rastair SNP calls)'): these GATK calls",
+        "  exclude CpG sites, so their Ti/Tv is not representative.",
         "",
         "  **Multiallelic sites:** positions with >2 alleles; typically a small",
         "  fraction of total variants in germline WGS data.",
@@ -123,18 +123,12 @@ def main():
         "    title: 'Multiallelic'",
         "    description: 'Sites with more than 2 alleles'",
         "    format: '{:,d}'",
-        "  Ti/Tv:",
-        "    title: 'Ti/Tv'",
-        "    description: 'Transition/Transversion ratio (expected ~2.0–2.1 for WGS)'",
-        "    min: 1.8",
-        "    max: 2.4",
-        "    scale: 'RdYlGn'",
     ]
     write_tsv(
         f"{sample_id}_variant_calling_mqc.tsv",
         variants_header,
-        ["Sample", "Total variants", "SNPs", "SNP %", "INDELs", "Multiallelic", "Ti/Tv"],
-        [sample_id, total_vars, snps, snp_pct, indels, multiallelic, tstv_ratio],
+        ["Sample", "Total variants", "SNPs", "SNP %", "INDELs", "Multiallelic"],
+        [sample_id, total_vars, snps, snp_pct, indels, multiallelic],
     )
 
 

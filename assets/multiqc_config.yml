@@ -62,6 +62,7 @@ extra_fn_clean_exts:
   - "_duplex_familysize_mqc"
   - "_coverage_metrics_mqc"
   - "_variant_calling_mqc"
+  - "_rastair_titv_mqc"
 
 # ── General Statistics table: column order and visibility ────────────────────
 # Group order: FastQC → Samtools flagstat → Mosdepth → Bcftools stats
@@ -122,11 +123,13 @@ table_columns_visible:
     50_x_pc:                  False
     coverage_bases:           False
     length:                   False
+  # Ti/Tv is reported from the rastair SNP calls (CpG-masked GATK calls are not representative)
+  bcftools_stats-tstv:                             False
   bcftools_stats:
     number_of_records:                True
     number_of_SNPs:                   True
     number_of_indels:                 True
-    tstv:                             True
+    tstv:                             False
     number_of_MNPs:                   True
     number_of_multiallelic_sites:     True
     number_of_multiallelic_SNP_sites: True
