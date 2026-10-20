@@ -81,6 +81,12 @@
                     "fa_icon": "fas fa-dna",
                     "description": "Run GATK variant calling workflow. Set to false to skip (methylation-only runs)."
                 },
+                "somatic": {
+                    "type": "boolean",
+                    "default": false,
+                    "fa_icon": "fas fa-microscope",
+                    "description": "Call variants with tumor-only GATK Mutect2 instead of HaplotypeCaller. GRCh38 only. Calls are flagged (FILTER), not removed; output files are named <sample>.mutect2.filtered-SNP/INDEL.vcf.gz."
+                },
                 "annotate_vcf": {
                     "type": "boolean",
                     "default": false,

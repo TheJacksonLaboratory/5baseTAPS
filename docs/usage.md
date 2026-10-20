@@ -86,6 +86,46 @@ Two modes of running this pipeline are supported:
 
 For duplex sequencing (reads from the same source molecule may observe either strand), set `--duplex_seq true`. This uses [`fgbio CallDuplexConsensusReads`](https://fulcrumgenomics.github.io/fgbio/tools/latest/CallDuplexConsensusReads.html). Otherwise, [`fgbio CallMolecularConsensusReads`](https://fulcrumgenomics.github.io/fgbio/tools/latest/CallMolecularConsensusReads.html) is used.
 
+### Duplex and single-strand consensus (`--duplex_seq`)
+
+`--duplex_seq` selects one of two paths for building the consensus read from each UMI family. Everything after the consensus BAM (methylation calling, GATK HaplotypeCaller or Mutect2, annotation) is the same for both; the variant callers read the same consensus BAM.
+
+| | `--duplex_seq true` (default) | `--duplex_seq false` |
+|---|---|---|
+| Use for | Duplex UMI libraries: the two strands of one molecule are tagged so they can be paired (the Illumina 5-base and TAPS Watchmaker libraries this pipeline is built for) | Single-strand UMI libraries |
+| UMI grouping (`fgbio GroupReadsByUmi`) | `Paired`: the two strands of one molecule are grouped into one family | `Adjacency`: each strand is its own family. `Paired` is refused for this mode |
+| Consensus caller | [`CallDuplexConsensusReads`](https://fulcrumgenomics.github.io/fgbio/tools/latest/CallDuplexConsensusReads.html) | [`CallMolecularConsensusReads`](https://fulcrumgenomics.github.io/fgbio/tools/latest/CallMolecularConsensusReads.html) |
+| `--call_min_reads`, `--filter_min_reads` | Up to three integers: total reads, then reads on the more and on the less represented strand (`AB SS DS`). Default `1 0 0` does **not** require both strands; use `'2 1 1'` to require at least one read from each strand | One integer (minimum reads per consensus read, e.g. `1`) |
+| Parameters you must set | none | `--groupreadsbyumi_strategy Adjacency --call_min_reads 1 --filter_min_reads 1` (the defaults above are for duplex and stop the run) |
+| Duplex QC (`CollectDuplexSeqMetrics`, duplex yield in the MultiQC report) | produced | not produced |
+| Lambda and pUC19 control genomes | same mode | same mode |
+| Mutect2 (`--somatic`) read-orientation model | learned but **not applied** during filtering: duplex consensus reads are all F1R2, so the model would flag nearly every call | learned and applied |
+| HaplotypeCaller | no difference | no difference |
+
+Single-strand run:
+
+```bash
+nextflow run . -profile sumner2_apptainer --input samplesheet.csv --genome GRCh38 --outdir results \
+    --duplex_seq false --groupreadsbyumi_strategy Adjacency --call_min_reads 1 --filter_min_reads 1
+```
+
+Duplex run requiring both strands:
+
+```bash
+nextflow run . -profile sumner2_apptainer --input samplesheet.csv --genome GRCh38 --outdir results \
+    --duplex_seq true --call_min_reads '2 1 1' --filter_min_reads '2 1 1'
+```
+
+### Tumor-only variant calling with Mutect2 (`--somatic`)
+
+`--somatic` replaces GATK HaplotypeCaller with tumor-only GATK Mutect2. **GRCh38 only** (any other genome stops the run). There is no matched normal: germline variants are handled with the population germline resource (gnomAD AF-only) and a panel of normals, both set in the genome config, plus a contamination estimate from a common-SNP resource.
+
+- The same consensus BAM and the same rastair CpG mask are used as for HaplotypeCaller; CpG sites are excluded from calling.
+- Calls are **flagged, not removed**: `FilterMutectCalls` sets the `FILTER` column (`PASS` or the filter names) and every record stays in the files, as with the HaplotypeCaller `DRAGENHardQUAL` flag.
+- Mutect2 is scattered per chromosome and gathered per sample.
+- Output files are named `<sample>.mutect2.*` (see [docs/output.md](output.md#8-variant-calls)). With `--annotate_vcf` the annotated copies are `<sample>.mutect2.filtered-SNP.annotated.vcf.gz` and `...-INDEL.annotated.vcf.gz`.
+- Without a matched normal, a germline-type sample will mostly produce germline-flagged calls; the `FILTER` column says which.
+
 ### Consensus Calling Options
 
 Options for [`fgbio CallMolecularConsensusReads`](https://fulcrumgenomics.github.io/fgbio/tools/latest/CallMolecularConsensusReads.html) and [`CallDuplexConsensusReads`](https://fulcrumgenomics.github.io/fgbio/tools/latest/CallDuplexConsensusReads.html) are prefixed with `call_`.

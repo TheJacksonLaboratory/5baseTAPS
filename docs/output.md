@@ -335,6 +335,8 @@ These files are used to estimate TAPS conversion efficiency and validate assay p
 
 * **Annotated copies (optional, `--annotate_vcf`)**: `<sample>.haplotypecaller.filtered-SNP.annotated.vcf.gz` and `...-INDEL.annotated.vcf.gz` in `variants/`, `<sample>.rastair_call.annotated.vcf.gz` in `methylation/`. See [Annotated VCFs](#annotated-vcfs-optional) below.
 
+* **With `--somatic` (Mutect2, instead of the HaplotypeCaller files above):** `<sample>/variants/<sample>.mutect2.filtered-SNP.vcf.gz` and `<sample>.mutect2.filtered-INDEL.vcf.gz` (+ `.tbi`): every Mutect2 call with its `FILTER` set (`PASS` or filter names; nothing is removed), split by type, CpG sites excluded; `<sample>.mutect2.vcf.gz` (+ `.tbi`): the merged, unfiltered Mutect2 calls. Under `qc/variant_call/`: `<sample>.mutect2.filtered.vcf.gz.filteringStats.tsv`, `<sample>.contamination.table`, `<sample>.segments.table`, `<sample>.read-orientation-model.tar.gz` and `<sample>.mutect2.bcftools_stats.txt` (PASS records).
+
 * **`<sample>/variants/<sample>.rastair_cpg_sites.bed.gz`** / **`.tbi`**: 3-column BED of all CpG positions called by rastair (REF CpGs + SNP-created NEW CpGs), with adjacent CpG strand pairs merged. This is the sample-specific CpG exclusion mask passed to GATK HaplotypeCaller via `--exclude-intervals`. Useful as a benchmarking reference for comparing called CpG sites against other callers or genome-wide CpG annotations.
 
 #### Annotated VCFs (optional)

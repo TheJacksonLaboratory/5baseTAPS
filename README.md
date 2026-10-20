@@ -146,7 +146,8 @@ nextflow run . \
 | `--align_raw_bam_chunks` | `1` | Number of parallel alignment chunks applied per samplesheet row (FASTQ pair); set > 1 for high-depth FASTQ pairs (4-8) |
 | `--filter_min_reads` | `1 0 0` | Minimum reads to retain a duplex consensus (format: `AB SS DS`) |
 | `--filter_max_base_error_rate` | `0.1` | Maximum per-base error rate for consensus filtering |
-| `--duplex_seq` | `true` | Enable duplex consensus mode (set `false` for single-strand UMI libraries) |
+| `--duplex_seq` | `true` | Duplex consensus mode; `false` for single-strand UMI libraries, which also needs `--groupreadsbyumi_strategy Adjacency --call_min_reads 1 --filter_min_reads 1` (see [docs/usage.md](docs/usage.md#duplex-and-single-strand-consensus---duplex_seq)) |
+| `--somatic` | `false` | Tumor-only GATK Mutect2 variant calling instead of HaplotypeCaller (GRCh38 only); files are named `<sample>.mutect2.*` |
 | `--rastair_rscript_dir` | `null` | Override rastair R scripts directory (uses bundled `bin/rastair_scripts/` by default) |
 
 ---

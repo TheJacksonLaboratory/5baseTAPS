@@ -16,6 +16,7 @@
 include { FASTQUORUM          } from './workflows/fastquorum'
 include { RASTAIR              } from './workflows/rastair'
 include { GATK_VARIANTCALL as GATK } from './workflows/gatk_variantcall'
+include { MUTECT2_VARIANTCALL as MUTECT2 } from './workflows/mutect2_variantcall'
 include { ANNOTATE_VCF       } from './subworkflows/local/annotate_vcf/main'
 include { TAPS_QC_REPORT      } from './modules/local/taps_qc_report/main'
 include { TAPS_MULTIQC        } from './modules/local/taps_multiqc/main'
@@ -202,11 +203,58 @@ workflow JAXGT_5BASETAPS {
     //
     // WORKFLOW: GATK variant calling — non-CpG variants, CpG sites excluded via rastair mask
     //   Skip with --run_gatk false for methylation-only runs.
+    //   --somatic replaces HaplotypeCaller with tumor-only Mutect2 (GRCh38 only).
     //
     ch_vc_metrics_csv  = Channel.empty()
     ch_gatk_mqc_files  = Channel.empty()
+    ch_vc_snp_vcf      = Channel.empty()
+    ch_vc_snp_tbi      = Channel.empty()
+    ch_vc_indel_vcf    = Channel.empty()
+    ch_vc_indel_tbi    = Channel.empty()
 
-    if (params.run_gatk) {
+    // A command-line value arrives as a string, and the string 'false' is truthy in Groovy.
+    def somatic = params.somatic.toString().toBoolean()
+    def run_gatk = params.run_gatk.toString().toBoolean()
+    def annotate_vcf = params.annotate_vcf.toString().toBoolean()
+    def vc_label = somatic ? 'mutect2.filtered' : 'haplotypecaller.filtered'
+
+    if (somatic) {
+        if (params.genome != 'GRCh38') {
+            log.error("--somatic is only supported for --genome GRCh38 (got '${params.genome}'): the Mutect2 resources are GRCh38")
+            exit(1)
+        }
+        // resources: a command-line value wins, otherwise the genome config (conf/genomes_*.config)
+        def m2_res = [ 'germline_resource', 'pon', 'contam_ref' ].collectEntries { k -> [ (k): (params[k] ?: getGenomeAttribute(k)) ] }
+        def m2_missing = [ 'germline_resource', 'pon' ].findAll { k -> !m2_res[k] }
+        if (m2_missing) {
+            log.error("--somatic: genome config for GRCh38 does not define: ${m2_missing.join(', ')}")
+            exit(1)
+        }
+
+        ch_cpg_mask = RASTAIR.out.cpg_mask
+            .join(RASTAIR.out.cpg_mask_tbi)
+
+        MUTECT2(
+            FASTQUORUM.out.bam,
+            FASTQUORUM.out.bai,
+            fasta,
+            fasta_fai,
+            dict,
+            ch_cpg_mask,
+            RASTAIR.out.meth_summary,
+            m2_res.germline_resource,
+            m2_res.pon,
+            m2_res.contam_ref,
+        )
+
+        ch_vc_metrics_csv  = MUTECT2.out.vc_metrics_csv
+        ch_gatk_mqc_files  = MUTECT2.out.mqc_files
+        ch_vc_snp_vcf      = MUTECT2.out.snp_vcf
+        ch_vc_snp_tbi      = MUTECT2.out.snp_tbi
+        ch_vc_indel_vcf    = MUTECT2.out.indel_vcf
+        ch_vc_indel_tbi    = MUTECT2.out.indel_tbi
+    }
+    else if (run_gatk) {
         ch_cpg_mask = RASTAIR.out.cpg_mask
             .join(RASTAIR.out.cpg_mask_tbi)
 
@@ -222,13 +270,17 @@ workflow JAXGT_5BASETAPS {
 
         ch_vc_metrics_csv  = GATK.out.vc_metrics_csv
         ch_gatk_mqc_files  = GATK.out.mqc_files
+        ch_vc_snp_vcf      = GATK.out.snp_vcf
+        ch_vc_snp_tbi      = GATK.out.snp_tbi
+        ch_vc_indel_vcf    = GATK.out.indel_vcf
+        ch_vc_indel_tbi    = GATK.out.indel_tbi
     }
 
     //
     // WORKFLOW: Annotated copies of the GATK and rastair VCFs (GRCh38 only) — extra files,
     //   the original VCFs are untouched. Enable with --annotate_vcf.
     //
-    if (params.annotate_vcf) {
+    if (annotate_vcf) {
         if (params.genome != 'GRCh38') {
             log.error("--annotate_vcf is only supported for --genome GRCh38 (got '${params.genome}'): the annotation resources are GRCh38")
             exit(1)
@@ -240,9 +292,9 @@ workflow JAXGT_5BASETAPS {
             exit(1)
         }
 
-        ch_ann_indexed = params.run_gatk
-            ? GATK.out.snp_vcf.join(GATK.out.snp_tbi).map { meta, vcf, tbi -> [ meta, 'haplotypecaller.filtered-SNP', vcf, tbi ] }
-                .mix(GATK.out.indel_vcf.join(GATK.out.indel_tbi).map { meta, vcf, tbi -> [ meta, 'haplotypecaller.filtered-INDEL', vcf, tbi ] })
+        ch_ann_indexed = (somatic || run_gatk)
+            ? ch_vc_snp_vcf.join(ch_vc_snp_tbi).map { meta, vcf, tbi -> [ meta, "${vc_label}-SNP".toString(), vcf, tbi ] }
+                .mix(ch_vc_indel_vcf.join(ch_vc_indel_tbi).map { meta, vcf, tbi -> [ meta, "${vc_label}-INDEL".toString(), vcf, tbi ] })
             : Channel.empty()
         ch_ann_rastair = RASTAIR.out.rastair_vcf.map { meta, vcf -> [ meta, 'rastair_call', vcf ] }
 
