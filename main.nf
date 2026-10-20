@@ -42,6 +42,10 @@ include { getGenomeAttribute } from './subworkflows/local/utils_nfcore_fastquoru
 // WORKFLOW: Run main analysis pipeline depending on type of input
 //
 workflow {
+    // A command-line --duplex_seq false arrives as the STRING 'false' on Nextflow 26.x, which is truthy
+    // in Groovy, so every `if (params.duplex_seq)` would take the duplex branch. Convert it once here.
+    params.replace('duplex_seq', params.duplex_seq.toString().toBoolean())
+
     // Populate genome params from the genome config when not explicitly provided.
     // Must run before any subworkflow that reads params.fasta / params.bwamem2.
     if (!params.fasta     && getGenomeAttribute('fasta'))     params.replace('fasta',     getGenomeAttribute('fasta'))
@@ -77,10 +81,11 @@ workflow {
     //
     // SUBWORKFLOW: Run initialisation tasks
     //
+    // command-line booleans arrive as strings on Nextflow 26+ ('false' is truthy): convert before passing them on
     PIPELINE_INITIALISATION(
-        params.version,
-        params.validate_params,
-        params.monochrome_logs,
+        params.version.toString().toBoolean(),
+        params.validate_params.toString().toBoolean(),
+        params.monochrome_logs.toString().toBoolean(),
         args,
         params.outdir,
         params.input,
@@ -100,9 +105,9 @@ workflow {
         PIPELINE_COMPLETION(
             params.email,
             params.email_on_fail,
-            params.plaintext_email,
+            params.plaintext_email.toString().toBoolean(),
             params.outdir,
-            params.monochrome_logs,
+            params.monochrome_logs.toString().toBoolean(),
             params.hook_url,
             JAXGT_5BASETAPS.out.multiqc_report,
         )

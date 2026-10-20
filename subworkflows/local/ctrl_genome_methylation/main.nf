@@ -38,6 +38,12 @@ include { METH_SUMMARY as PUC19_METH_SUMMARY             } from '../../../module
 
 // ──────────────────────────────────────────────────────────────────────────
 
+// --duplex_seq can arrive from the command line as the STRING 'false' (truthy in Groovy), and this
+// nested subworkflow does not see the conversion done in main.nf, so it converts the value itself.
+def isDuplexSeq() {
+    return params.duplex_seq.toString().toBoolean()
+}
+
 workflow LAMBDA_METH {
 
     take:
@@ -80,12 +86,12 @@ workflow LAMBDA_METH {
     LAMBDA_SAMTOOLS_FLAGSTAT(bam_all)
     ch_versions = ch_versions.mix(LAMBDA_SAMTOOLS_FLAGSTAT.out.versions.first())
 
-    def umi_strategy = params.groupreadsbyumi_strategy ?: (params.duplex_seq ? 'Paired' : 'Adjacency')
-    log.info("[fgbio GroupReadsByUmi] strategy='${umi_strategy}' (duplex_seq=${params.duplex_seq})")
+    def umi_strategy = params.groupreadsbyumi_strategy ?: (isDuplexSeq() ? 'Paired' : 'Adjacency')
+    log.info("[fgbio GroupReadsByUmi] strategy='${umi_strategy}' (duplex_seq=${isDuplexSeq()})")
     LAMBDA_GROUP_UMI(bam_all, umi_strategy, params.groupreadsbyumi_edits)
     ch_versions = ch_versions.mix(LAMBDA_GROUP_UMI.out.versions.first())
 
-    if (params.duplex_seq) {
+    if (isDuplexSeq()) {
         LAMBDA_CALL_DUPLEX(
             LAMBDA_GROUP_UMI.out.bam,
             params.call_min_reads,
@@ -186,12 +192,12 @@ workflow PUC19_METH {
     PUC19_SAMTOOLS_FLAGSTAT(bam_all)
     ch_versions = ch_versions.mix(PUC19_SAMTOOLS_FLAGSTAT.out.versions.first())
 
-    def puc19_umi_strategy = params.groupreadsbyumi_strategy ?: (params.duplex_seq ? 'Paired' : 'Adjacency')
-    log.info("[fgbio GroupReadsByUmi] pUC19 strategy='${puc19_umi_strategy}' (duplex_seq=${params.duplex_seq})")
+    def puc19_umi_strategy = params.groupreadsbyumi_strategy ?: (isDuplexSeq() ? 'Paired' : 'Adjacency')
+    log.info("[fgbio GroupReadsByUmi] pUC19 strategy='${puc19_umi_strategy}' (duplex_seq=${isDuplexSeq()})")
     PUC19_GROUP_UMI(bam_all, puc19_umi_strategy, params.groupreadsbyumi_edits)
     ch_versions = ch_versions.mix(PUC19_GROUP_UMI.out.versions.first())
 
-    if (params.duplex_seq) {
+    if (isDuplexSeq()) {
         PUC19_CALL_DUPLEX(
             PUC19_GROUP_UMI.out.bam,
             params.call_min_reads,

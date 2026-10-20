@@ -46,7 +46,8 @@ process MBIAS_CHR {
     tuple val(meta), path("${meta.id}_${chr}_mbias_table.rds")
 
     script:
-    def vbias_flag = params.plot_vbias ? "--vbias" : ""
+    // command-line values arrive as strings on Nextflow 26+ ('false' is truthy): convert
+    def vbias_flag = params.plot_vbias.toString().toBoolean() ? "--vbias" : ""
     def assets     = params.rastair_rscript_dir ?: "${workflow.projectDir}/bin/rastair_scripts"
     """
     Rscript ${assets}/perChr_mbias_chr.R \\
@@ -80,8 +81,9 @@ process RENDER {
     script:
     def prefix     = meta.id
     def assets     = params.rastair_rscript_dir ?: "${workflow.projectDir}/bin/rastair_scripts"
-    def vbias_flag = params.plot_vbias ? "--vbias" : ""
-    def gc_flags   = params.plot_gc
+    // command-line values arrive as strings on Nextflow 26+ ('false' is truthy): convert
+    def vbias_flag = params.plot_vbias.toString().toBoolean() ? "--vbias" : ""
+    def gc_flags   = params.plot_gc.toString().toBoolean()
         ? "--gc --vcf \$(realpath ${vcf}) --reference ${fasta_path} --bcftools bcftools"
         : ""
     """
