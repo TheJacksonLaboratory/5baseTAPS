@@ -118,7 +118,7 @@ nextflow run . -profile sumner2_apptainer --input samplesheet.csv --genome GRCh3
 
 ### Tumor-only variant calling with Mutect2 (`--somatic`)
 
-`--somatic` replaces GATK HaplotypeCaller with tumor-only GATK Mutect2. **GRCh38 only** (any other genome stops the run). There is no matched normal: germline variants are handled with the population germline resource (gnomAD AF-only) and a panel of normals, both set in the genome config, plus a contamination estimate from a common-SNP resource.
+`--somatic` replaces GATK HaplotypeCaller with tumor-only GATK Mutect2. `--run_gatk false` turns off every GATK variant caller, Mutect2 included, so `--somatic` has no effect then (methylation only). **GRCh38 only** (any other genome stops the run). There is no matched normal: germline variants are handled with the population germline resource (gnomAD AF-only) and a panel of normals, both set in the genome config, plus a contamination estimate from a common-SNP resource.
 
 - The same consensus BAM and the same rastair CpG mask are used as for HaplotypeCaller; CpG sites are excluded from calling.
 - Calls are **flagged, not removed**: `FilterMutectCalls` sets the `FILTER` column (`PASS` or the filter names) and every record stays in the files, as with the HaplotypeCaller `DRAGENHardQUAL` flag.

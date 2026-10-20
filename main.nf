@@ -204,7 +204,7 @@ workflow JAXGT_5BASETAPS {
     //
     // WORKFLOW: GATK variant calling — non-CpG variants, CpG sites excluded via rastair mask
     //   Skip with --run_gatk false for methylation-only runs.
-    //   --somatic replaces HaplotypeCaller with tumor-only Mutect2 (GRCh38 only).
+    //   --somatic replaces HaplotypeCaller with tumor-only Mutect2 (GRCh38 only); with --run_gatk false no GATK caller runs.
     //
     ch_vc_metrics_csv  = Channel.empty()
     ch_gatk_mqc_files  = Channel.empty()
@@ -217,9 +217,11 @@ workflow JAXGT_5BASETAPS {
     def somatic = params.somatic.toString().toBoolean()
     def run_gatk = params.run_gatk.toString().toBoolean()
     def annotate_vcf = params.annotate_vcf.toString().toBoolean()
-    def vc_label = somatic ? 'mutect2.filtered' : 'haplotypecaller.filtered'
+    // run_gatk false: no GATK variant caller at all (HaplotypeCaller or Mutect2); --somatic then has no effect
+    def mutect2 = run_gatk && somatic
+    def vc_label = mutect2 ? 'mutect2.filtered' : 'haplotypecaller.filtered'
 
-    if (somatic) {
+    if (mutect2) {
         if (params.genome != 'GRCh38') {
             log.error("--somatic is only supported for --genome GRCh38 (got '${params.genome}'): the Mutect2 resources are GRCh38")
             exit(1)
@@ -298,7 +300,7 @@ workflow JAXGT_5BASETAPS {
             exit(1)
         }
 
-        ch_ann_indexed = (somatic || run_gatk)
+        ch_ann_indexed = run_gatk
             ? ch_vc_snp_vcf.join(ch_vc_snp_tbi).map { meta, vcf, tbi -> [ meta, "${vc_label}-SNP".toString(), vcf, tbi ] }
                 .mix(ch_vc_indel_vcf.join(ch_vc_indel_tbi).map { meta, vcf, tbi -> [ meta, "${vc_label}-INDEL".toString(), vcf, tbi ] })
             : Channel.empty()
