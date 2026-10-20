@@ -298,14 +298,14 @@ These files are used to estimate TAPS conversion efficiency and validate assay p
 
 ### 6. M-bias Report
 
-* **`<sample>/methylation/<sample>.rastair_mbias.html`**: Self-contained HTML report with four diagnostic sections:
+* **`<sample>/methylation/<sample>.rastair_mbias.html`**: Self-contained HTML report. The M-bias section is always produced; the V-bias, GC bias and CpG density bias sections are optional and off by default:
 
 | Section | Description | Controlled by |
 |---------|-------------|---------------|
 | **M-bias** | Per-position methylation level (β) for each read pair and strand across read length. Flat = clean; elevated at ends = trimming artifact or incomplete conversion. | Always produced |
-| **V-bias** | Per-fragment heatmap of β vs. position-in-fragment and insert size, split by orientation. Detects position/orientation-specific conversion bias not visible in the marginal M-bias curves. | `--plot_vbias` (default: on) |
-| **GC bias** | Methylation level vs. GC content of the local genomic window around each CpG site. | `--plot_gc` (default: on) |
-| **CpG density bias** | Methylation level vs. local CpG density. | `--plot_gc` (default: on) |
+| **V-bias** | Per-fragment heatmap of β vs. position-in-fragment and insert size, split by orientation. Detects position/orientation-specific conversion bias not visible in the marginal M-bias curves. | `--plot_vbias` (default: off; adds ~10 GB and ~3 min per chromosome) |
+| **GC bias** | Methylation level vs. GC content of the local genomic window around each CpG site. | `--plot_gc` (default: off) |
+| **CpG density bias** | Methylation level vs. local CpG density. | `--plot_gc` (default: off) |
 
 ---
 

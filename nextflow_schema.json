@@ -100,11 +100,13 @@
                 },
                 "plot_vbias": {
                     "type": "boolean",
+                    "default": false,
                     "fa_icon": "fas fa-chart-bar",
                     "description": "Enable per-fragment V-bias heatmap in the M-bias report. Adds ~10 GB and ~3 min per chromosome to MBIAS_PER_CHR."
                 },
                 "plot_gc": {
                     "type": "boolean",
+                    "default": false,
                     "fa_icon": "fas fa-chart-line",
                     "description": "Enable GC/CpG/depth bias plots in the M-bias report. Requires the reference FASTA and the rastair call VCF."
                 },
