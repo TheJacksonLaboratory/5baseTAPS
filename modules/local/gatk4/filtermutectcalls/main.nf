@@ -10,7 +10,7 @@ process GATK4_FILTERMUTECTCALLS {
     // FLAGS calls, it does not remove them: every record stays in the output with its FILTER set
     // (PASS or the filter names), like the DRAGENHardQUAL flag of the HaplotypeCaller path.
     // ob_model, contamination and segments are optional: pass [] to leave that filter out
-    // (ob_model: duplex consensus reads; contamination and segments: no contamination resource).
+    // (contamination and segments: no contamination resource).
     input:
     tuple val(meta), path(vcf), path(tbi), path(stats), path(ob_model), path(contamination), path(segments)
     tuple val(meta2), path(fasta)

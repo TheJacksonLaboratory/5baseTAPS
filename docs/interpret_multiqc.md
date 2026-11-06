@@ -48,7 +48,7 @@ The top table gives one row per sample with the most important cross-tool metric
 | Variants | bcftools | Total PASS variants (SNPs + INDELs) |
 | SNPs | bcftools | PASS SNPs |
 | INDELs | bcftools | PASS INDELs |
-| Ti/Tv (rastair) | rastair SNP calls | Transition/Transversion ratio of the rastair SNPs (CpG sites included). The bcftools Ti/Tv of the GATK calls is hidden: those calls exclude CpG sites, so it is not representative |
+| Ti/Tv (rastair) | rastair SNP calls | Transition/Transversion ratio of the rastair SNPs (CpG sites included). It is the only Ti/Tv reported, for every run (HaplotypeCaller or `--somatic` Mutect2). The bcftools Ti/Tv of the GATK calls is hidden: those calls exclude CpG sites, so it is not representative and not comparable with the usual 2.0–2.1 |
 
 ---
 
@@ -197,7 +197,7 @@ Rastair is methylation-aware and keeps CpG sites, so its transition/transversion
 | INDELs | 0.3–0.5M for human WGS | High INDEL count can indicate alignment artifacts |
 | Multiallelic sites | < 1% of total variants | High multiallelic % can indicate alignment artifacts at repetitive regions |
 
-> **Ti/Tv:** not shown in this table. The Ti/Tv of the sample is reported from the rastair SNP calls (see [Ti/Tv (rastair SNP calls)](#titv-rastair-snp-calls) above). The GATK calls exclude CpG sites (the CpG mask), which are mostly transitions, so their Ti/Tv is not representative and is not comparable with the usual 2.0–2.1. In our test samples it was far higher (about 4–5 for the PASS SNPs), with the excess in C>T and G>A calls at non-CpG cytosines.
+> **Ti/Tv:** not shown in this table. The Ti/Tv of the sample is reported only from the rastair SNP calls (see [Ti/Tv (rastair SNP calls)](#titv-rastair-snp-calls) above), whichever variant caller the run used (HaplotypeCaller or Mutect2): rastair is methylation-aware and keeps CpG sites, so it gives one value that does not depend on the caller and is comparable with the usual 2.0–2.1. The GATK calls exclude CpG sites (the CpG mask), which are mostly transitions, so their Ti/Tv is not representative and is not comparable with the usual 2.0–2.1. In our test samples it was far higher (about 4–5 for the PASS SNPs), with the excess in C>T and G>A calls at non-CpG cytosines.
 >
 > **Comparison to Illumina DRAGEN:** The 5baseTAPS pipeline has been benchmarked at ~94% F1 vs. DRAGEN 5-base on a >580M-read whole-genome sample. See [benchmarking_vcfs.md](./benchmarking_vcfs.md) for the full concordance table.
 

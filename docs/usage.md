@@ -99,7 +99,7 @@ For duplex sequencing (reads from the same source molecule may observe either st
 | Parameters you must set | none | `--groupreadsbyumi_strategy Adjacency --call_min_reads 1 --filter_min_reads 1` (the defaults above are for duplex and stop the run) |
 | Duplex QC (`CollectDuplexSeqMetrics`, duplex yield in the MultiQC report) | produced | not produced |
 | Lambda and pUC19 control genomes | same mode | same mode |
-| Mutect2 (`--somatic`) read-orientation model | learned but **not applied** during filtering: duplex consensus reads are all F1R2, so the model would flag nearly every call | learned and applied |
+| Mutect2 (`--somatic`) read-orientation model | no difference: learned and applied during filtering (`orientation` filter label) | no difference: learned and applied during filtering (`orientation` filter label) |
 | HaplotypeCaller | no difference | no difference |
 
 Single-strand run:

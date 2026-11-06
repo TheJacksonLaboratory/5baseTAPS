@@ -87,6 +87,41 @@
                     "fa_icon": "fas fa-microscope",
                     "description": "Call variants with tumor-only GATK Mutect2 instead of HaplotypeCaller. GRCh38 only. No effect with --run_gatk false. Calls are flagged (FILTER), not removed; output files are named <sample>.mutect2.filtered-SNP/INDEL.vcf.gz."
                 },
+                "hc_orientation": {
+                    "type": "boolean",
+                    "default": true,
+                    "fa_icon": "fas fa-arrows-alt-h",
+                    "description": "HaplotypeCaller path: flag PASS single-ALT C>T/G>A SNPs whose alt reads are concentrated in one read-pair orientation (F1R2 for ref C, F2R1 for ref G) with FILTER 'orientation' (flagged, not removed). Needs the gnomAD AF-only VCF. No effect with --somatic."
+                },
+                "gnomad_af": {
+                    "type": "string",
+                    "fa_icon": "fas fa-file",
+                    "description": "gnomAD AF-only VCF (bgzipped, tabix-indexed) for --hc_orientation. Defaults to gnomad_af of the genome config."
+                },
+                "hc_orientation_lr_min": {
+                    "type": "number",
+                    "default": 3,
+                    "fa_icon": "fas fa-balance-scale",
+                    "description": "Flag when the likelihood ratio of artifact (Beta(100,1)) versus balanced (Beta(10,10)) orientation of the alt reads is at least this value (the shapes of GATK's read-orientation model)."
+                },
+                "hc_orientation_min_alt_reads": {
+                    "type": "integer",
+                    "default": 2,
+                    "fa_icon": "fas fa-sort-numeric-up",
+                    "description": "Minimum number of alt reads in the consensus BAM for the orientation flag."
+                },
+                "hc_orientation_gnomad_af_max": {
+                    "type": "number",
+                    "default": 0.01,
+                    "fa_icon": "fas fa-percent",
+                    "description": "Only calls whose gnomAD AF is absent or below this value are evaluated for the orientation flag."
+                },
+                "hc_orientation_chunk_size": {
+                    "type": "integer",
+                    "default": 100000,
+                    "fa_icon": "fas fa-th-large",
+                    "description": "Candidate sites per counting task of the orientation flag."
+                },
                 "annotate_vcf": {
                     "type": "boolean",
                     "default": false,

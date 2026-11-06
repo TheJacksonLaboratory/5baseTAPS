@@ -11,7 +11,10 @@ include { GATK4_CALIBRATEDRAGSTRMODEL   } from '../modules/local/gatk4/calibrate
 include { GATK4_HAPLOTYPECALLER as HaplotypeCaller } from '../modules/local/gatk4/haplotypecaller/main'
 include { GATK4_MERGEVCFS               } from '../modules/local/gatk4/mergevcfs/main'
 include { GATK4_VARIANTFILTRATION       } from '../modules/local/gatk4/variantfiltration/main'
-include { BCFTOOLS_SPLITVCF             } from '../modules/local/bcftools/splitvcf/main'
+include { HC_ORIENTATION_SELECT         } from '../modules/local/hc_orientation/select/main'
+include { HC_ORIENTATION_SKEW           } from '../modules/local/hc_orientation/skew/main'
+include { HC_ORIENTATION_APPLY          } from '../modules/local/hc_orientation/apply/main'
+include { BCFTOOLS_SPLITPASS            } from '../modules/local/bcftools/splitpass/main'
 include { BCFTOOLS_STATS                } from '../modules/local/bcftools/stats/main'
 include { TAPS_VC_METRICS               } from '../modules/local/taps_vc_metrics/main'
 
@@ -27,6 +30,10 @@ include { TAPS_VC_METRICS               } from '../modules/local/taps_vc_metrics
       4. HaplotypeCaller       : dragen-mode variant calling, scattered per chromosome
       5. MergeVcfs             : gather per-chrom VCFs into one per-sample VCF
       6. VariantFiltration     : DRAGENHardQUAL hard filter
+      7. HC_ORIENTATION_*      : read-orientation flag (FILTER 'orientation') on PASS C>T/G>A SNPs (consensus BAM, gnomAD),
+                                 selected candidates split into chunks and counted in parallel; set hc_orientation false to skip
+      8. SplitPass             : <sample>.haplotypecaller.PASS(-SNP/-INDEL).vcf.gz = records whose FILTER is exactly PASS
+                                 (<sample>.haplotypecaller.vcf.gz keeps all records with their FILTER values)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
@@ -40,6 +47,8 @@ workflow GATK_VARIANTCALL {
     ch_dict         // channel: [ val(meta), path(dict) ]    (value channel)
     ch_cpg_mask     // channel: [ val(meta), path(bed.gz), path(bed.gz.tbi) ]
     ch_meth_summary // channel: [ val(meta), path(methylation_summary.tsv) ]
+    hc_orientation  // val: boolean, run the read-orientation flag
+    gnomad_af_path  // val: gnomAD AF-only VCF (bgzipped, tabix-indexed); only used when hc_orientation is true
 
     main:
 
@@ -144,20 +153,70 @@ workflow GATK_VARIANTCALL {
     )
     ch_versions = ch_versions.mix(GATK4_VARIANTFILTRATION.out.versions)
 
-    //
-    // MODULE: Split filtered VCF into SNP and INDEL
-    //
-    ch_filtered_for_split = GATK4_VARIANTFILTRATION.out.vcf
+    ch_filtered = GATK4_VARIANTFILTRATION.out.vcf
         .join(GATK4_VARIANTFILTRATION.out.tbi, by: 0)
-
-    BCFTOOLS_SPLITVCF(ch_filtered_for_split)
-    ch_versions = ch_versions.mix(BCFTOOLS_SPLITVCF.out.versions)
+    // ch_filtered: [ meta, vcf, tbi ] — all records, FILTER PASS or DRAGENHardQUAL
 
     //
-    // MODULE: bcftools stats on the combined filtered VCF (for Ti/Tv etc.)
+    // MODULES: read-orientation flag. Candidates (PASS, single-ALT C>T/G>A, gnomAD AF absent or below the cutoff) are
+    //   selected and split into chunks; each chunk counts the alt reads and the damage-orientation alt reads in the
+    //   consensus BAM; the counts are applied to the VCF (FILTER 'orientation', INFO ORI_*). Records are flagged, not removed.
+    //   With hc_orientation false the VCF is passed through (no candidates, no BAM pass).
     //
-    ch_vcf_for_stats = GATK4_VARIANTFILTRATION.out.vcf
-        .join(GATK4_VARIANTFILTRATION.out.tbi, by: 0)
+    if (hc_orientation) {
+        ch_gnomad     = file(gnomad_af_path,           checkIfExists: true)
+        ch_gnomad_tbi = file("${gnomad_af_path}.tbi",  checkIfExists: true)
+
+        HC_ORIENTATION_SELECT(ch_filtered, ch_gnomad, ch_gnomad_tbi)
+        ch_versions = ch_versions.mix(HC_ORIENTATION_SELECT.out.versions)
+
+        // one task per chunk; the number of chunks travels in the meta so the counts can be gathered with groupKey
+        ch_chunks = HC_ORIENTATION_SELECT.out.chunks
+            .flatMap { meta, chunks ->
+                def cl = chunks instanceof List ? chunks : [ chunks ]
+                cl.collect { c -> [ meta.id, meta + [ n_chunks: cl.size() ], c ] }
+            }
+        ch_bam_bai = ch_bam.join(ch_bai, by: 0)
+            .map { meta, bam, bai -> [ meta.id, bam, bai ] }
+
+        HC_ORIENTATION_SKEW(
+            ch_chunks
+                .combine(ch_bam_bai, by: 0)
+                .map { id, meta, chunk, bam, bai -> [ meta, chunk, bam, bai ] }
+        )
+        ch_versions = ch_versions.mix(HC_ORIENTATION_SKEW.out.versions.first())
+
+        ch_counts = HC_ORIENTATION_SKEW.out.counts
+            .map { meta, f -> [ groupKey(meta, meta.n_chunks), f ] }
+            .groupTuple(by: 0)
+            .map { meta, files -> [ meta.id, files ] }
+    }
+    else {
+        ch_counts = ch_filtered.map { meta, vcf, tbi -> [ meta.id, [] ] }
+    }
+
+    HC_ORIENTATION_APPLY(
+        ch_filtered
+            .map { meta, vcf, tbi -> [ meta.id, meta, vcf, tbi ] }
+            .join(ch_counts, by: 0)
+            .map { id, meta, vcf, tbi, counts -> [ meta, vcf, tbi, counts ] }
+    )
+    ch_versions = ch_versions.mix(HC_ORIENTATION_APPLY.out.versions)
+
+    //
+    // MODULE: PASS-only VCFs. <sample>.haplotypecaller.vcf.gz (all records, with FILTER) is the output of the step above;
+    //   the PASS, PASS-SNP and PASS-INDEL files hold the records whose FILTER is exactly PASS.
+    //
+    BCFTOOLS_SPLITPASS(
+        HC_ORIENTATION_APPLY.out.vcf.join(HC_ORIENTATION_APPLY.out.tbi, by: 0)
+    )
+    ch_versions = ch_versions.mix(BCFTOOLS_SPLITPASS.out.versions)
+
+    //
+    // MODULE: bcftools stats on the PASS-only VCF (SNP and INDEL counts, multiallelic sites)
+    //
+    ch_vcf_for_stats = BCFTOOLS_SPLITPASS.out.pass_vcf
+        .join(BCFTOOLS_SPLITPASS.out.pass_tbi, by: 0)
 
     BCFTOOLS_STATS(ch_vcf_for_stats)
     ch_versions = ch_versions.mix(BCFTOOLS_STATS.out.versions)
@@ -182,12 +241,14 @@ workflow GATK_VARIANTCALL {
         )
 
     emit:
-    snp_vcf        = BCFTOOLS_SPLITVCF.out.snp_vcf      // channel: [ val(meta), path(*.filtered-SNP.vcf.gz)      ]
-    snp_tbi        = BCFTOOLS_SPLITVCF.out.snp_tbi      // channel: [ val(meta), path(*.filtered-SNP.vcf.gz.tbi)  ]
-    indel_vcf      = BCFTOOLS_SPLITVCF.out.indel_vcf    // channel: [ val(meta), path(*.filtered-INDEL.vcf.gz)     ]
-    indel_tbi      = BCFTOOLS_SPLITVCF.out.indel_tbi    // channel: [ val(meta), path(*.filtered-INDEL.vcf.gz.tbi) ]
-    vcf_raw        = GATK4_MERGEVCFS.out.vcf            // channel: [ val(meta), path(*.haplotypecaller.vcf.gz)    ]
-    tbi_raw        = GATK4_MERGEVCFS.out.tbi            // channel: [ val(meta), path(*.haplotypecaller.vcf.gz.tbi)]
+    snp_vcf        = BCFTOOLS_SPLITPASS.out.snp_vcf     // channel: [ val(meta), path(*.PASS-SNP.vcf.gz)           ]
+    snp_tbi        = BCFTOOLS_SPLITPASS.out.snp_tbi     // channel: [ val(meta), path(*.PASS-SNP.vcf.gz.tbi)       ]
+    indel_vcf      = BCFTOOLS_SPLITPASS.out.indel_vcf   // channel: [ val(meta), path(*.PASS-INDEL.vcf.gz)         ]
+    indel_tbi      = BCFTOOLS_SPLITPASS.out.indel_tbi   // channel: [ val(meta), path(*.PASS-INDEL.vcf.gz.tbi)     ]
+    vcf_all        = HC_ORIENTATION_APPLY.out.vcf       // channel: [ val(meta), path(*.haplotypecaller.vcf.gz)    ]  all records, FILTER set
+    tbi_all        = HC_ORIENTATION_APPLY.out.tbi       // channel: [ val(meta), path(*.haplotypecaller.vcf.gz.tbi)]
+    vcf_raw        = GATK4_MERGEVCFS.out.vcf            // channel: [ val(meta), path(raw merged VCF, not published) ]
+    tbi_raw        = GATK4_MERGEVCFS.out.tbi
     vc_metrics_csv   = TAPS_VC_METRICS.out.mqc             // channel: [ val(meta), path(*_mqc.tsv) ]
     mqc_files        = ch_multiqc_files                    // channel: path(*_mqc.tsv)
     versions         = ch_versions

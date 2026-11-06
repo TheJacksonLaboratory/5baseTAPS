@@ -219,7 +219,9 @@ workflow JAXGT_5BASETAPS {
     def annotate_vcf = params.annotate_vcf.toString().toBoolean()
     // run_gatk false: no GATK variant caller at all (HaplotypeCaller or Mutect2); --somatic then has no effect
     def mutect2 = run_gatk && somatic
-    def vc_label = mutect2 ? 'mutect2.filtered' : 'haplotypecaller.filtered'
+    // HaplotypeCaller read-orientation flag (FILTER 'orientation'); needs the gnomAD AF-only VCF (--gnomad_af or the genome config)
+    def hc_orientation = params.hc_orientation.toString().toBoolean()
+    def vc_label = mutect2 ? 'mutect2.PASS' : 'haplotypecaller.PASS'
 
     if (mutect2) {
         if (params.genome != 'GRCh38') {
@@ -258,6 +260,12 @@ workflow JAXGT_5BASETAPS {
         ch_vc_indel_tbi    = MUTECT2.out.indel_tbi
     }
     else if (run_gatk) {
+        def hc_gnomad = params.gnomad_af ?: getGenomeAttribute('gnomad_af')
+        if (hc_orientation && !hc_gnomad) {
+            log.error("hc_orientation: no gnomAD AF-only VCF; set --gnomad_af, define gnomad_af in the genome config, or use --hc_orientation false")
+            exit(1)
+        }
+
         ch_cpg_mask = RASTAIR.out.cpg_mask
             .join(RASTAIR.out.cpg_mask_tbi)
 
@@ -269,6 +277,8 @@ workflow JAXGT_5BASETAPS {
             dict,
             ch_cpg_mask,
             RASTAIR.out.meth_summary,
+            hc_orientation,
+            hc_gnomad,
         )
 
         ch_vc_metrics_csv  = GATK.out.vc_metrics_csv

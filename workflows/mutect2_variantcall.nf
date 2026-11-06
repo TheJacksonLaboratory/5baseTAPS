@@ -12,7 +12,7 @@ include { GATK4_LEARNREADORIENTATIONMODEL     } from '../modules/local/gatk4/lea
 include { GATK4_GETPILEUPSUMMARIES            } from '../modules/local/gatk4/getpileupsummaries/main'
 include { GATK4_CALCULATECONTAMINATION        } from '../modules/local/gatk4/calculatecontamination/main'
 include { GATK4_FILTERMUTECTCALLS             } from '../modules/local/gatk4/filtermutectcalls/main'
-include { BCFTOOLS_SPLITVCF as MUTECT2_SPLITVCF } from '../modules/local/bcftools/splitvcf/main'
+include { BCFTOOLS_SPLITPASS as MUTECT2_SPLITPASS } from '../modules/local/bcftools/splitpass/main'
 include { BCFTOOLS_STATS as MUTECT2_BCFTOOLS_STATS } from '../modules/local/bcftools/stats/main'
 
 /*
@@ -26,9 +26,10 @@ include { BCFTOOLS_STATS as MUTECT2_BCFTOOLS_STATS } from '../modules/local/bcft
       2. Mutect2                    : scattered per chromosome, CpG mask excluded, F1R2 counts
       3. MergeVcfs / MergeMutectStats / LearnReadOrientationModel : gather the scatter
       4. GetPileupSummaries + CalculateContamination : contamination estimate (if --contam_ref)
-      5. FilterMutectCalls          : FLAGS calls (FILTER set), nothing is removed
-      6. SplitVcf                   : <sample>.mutect2.filtered-SNP / -INDEL .vcf.gz
-      7. bcftools stats             : PASS records
+      5. FilterMutectCalls          : FLAGS calls (FILTER set), nothing is removed; published as <sample>.mutect2.vcf.gz
+                                      (all records with their FILTER values, like <sample>.haplotypecaller.vcf.gz)
+      6. SplitPass                  : <sample>.mutect2.PASS.vcf.gz and .PASS-SNP / .PASS-INDEL .vcf.gz = records whose FILTER is exactly PASS
+      7. bcftools stats             : on the PASS VCF
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 // Gather the scattered per-chromosome outputs of one sample: [ id, groupKey(meta), [files] ]
@@ -66,10 +67,6 @@ workflow MUTECT2_VARIANTCALL {
     germline_resource_tbi = file("${germline_resource_path}.tbi",  checkIfExists: true)
     pon                   = file(pon_path,                         checkIfExists: true)
     pon_tbi               = file("${pon_path}.tbi",                checkIfExists: true)
-
-    // --duplex_seq can arrive from the command line as the STRING 'false' (truthy in Groovy),
-    // so it is converted here instead of being used in an `if` directly.
-    def duplex = params.duplex_seq.toString().toBoolean()
 
     //
     // MODULE: ExtractMajorChroms — per-sample chromosome scatter list
@@ -139,12 +136,8 @@ workflow MUTECT2_VARIANTCALL {
         ch_segments = ch_contam
     }
 
-    // Read-orientation priors are applied only for non-duplex consensus reads: fgbio duplex
-    // consensus reads are all F1R2 (clonal_hema measured 992,281 F1R2 vs 13 F2R1), so with
-    // --duplex_seq true the model would flag nearly every call as `orientation`.
-    ch_ob = duplex
-        ? byId(ch_bam).map { id, f -> [ id, [] ] }
-        : byId(GATK4_LEARNREADORIENTATIONMODEL.out.model)
+    // Read-orientation priors learned from the F1R2 counts are applied for every library type.
+    ch_ob = byId(GATK4_LEARNREADORIENTATIONMODEL.out.model)
 
     //
     // MODULE: FilterMutectCalls — flags calls, keeps every record
@@ -162,17 +155,20 @@ workflow MUTECT2_VARIANTCALL {
     ch_versions = ch_versions.mix(GATK4_FILTERMUTECTCALLS.out.versions)
 
     //
-    // MODULE: split the filtered VCF into SNP and INDEL (all records kept, FILTER set)
+    // MODULE: PASS-only VCFs. The filtered VCF (all records, FILTER set) is published as <sample>.mutect2.vcf.gz;
+    //   the PASS, PASS-SNP and PASS-INDEL files hold the records whose FILTER is exactly PASS (same structure as HaplotypeCaller).
     //
-    ch_filtered_for_split = GATK4_FILTERMUTECTCALLS.out.vcf
+    ch_filtered = GATK4_FILTERMUTECTCALLS.out.vcf
         .join(GATK4_FILTERMUTECTCALLS.out.tbi, by: 0)
-    MUTECT2_SPLITVCF(ch_filtered_for_split)
-    ch_versions = ch_versions.mix(MUTECT2_SPLITVCF.out.versions)
+    MUTECT2_SPLITPASS(ch_filtered)
+    ch_versions = ch_versions.mix(MUTECT2_SPLITPASS.out.versions)
 
     //
-    // MODULE: bcftools stats on the PASS records of the filtered VCF
+    // MODULE: bcftools stats on the PASS VCF
     //
-    MUTECT2_BCFTOOLS_STATS(ch_filtered_for_split)
+    MUTECT2_BCFTOOLS_STATS(
+        MUTECT2_SPLITPASS.out.pass_vcf.join(MUTECT2_SPLITPASS.out.pass_tbi, by: 0)
+    )
     ch_versions      = ch_versions.mix(MUTECT2_BCFTOOLS_STATS.out.versions)
     ch_multiqc_files = ch_multiqc_files.mix(MUTECT2_BCFTOOLS_STATS.out.stats.map { it[1] }.collect())
 
@@ -185,11 +181,13 @@ workflow MUTECT2_VARIANTCALL {
         )
 
     emit:
-    snp_vcf        = MUTECT2_SPLITVCF.out.snp_vcf       // [ val(meta), path(*.mutect2.filtered-SNP.vcf.gz)       ]
-    snp_tbi        = MUTECT2_SPLITVCF.out.snp_tbi
-    indel_vcf      = MUTECT2_SPLITVCF.out.indel_vcf     // [ val(meta), path(*.mutect2.filtered-INDEL.vcf.gz)     ]
-    indel_tbi      = MUTECT2_SPLITVCF.out.indel_tbi
-    vcf_raw        = MUTECT2_MERGEVCFS.out.vcf          // [ val(meta), path(*.mutect2.vcf.gz) ]
+    snp_vcf        = MUTECT2_SPLITPASS.out.snp_vcf      // [ val(meta), path(*.mutect2.PASS-SNP.vcf.gz)           ]
+    snp_tbi        = MUTECT2_SPLITPASS.out.snp_tbi
+    indel_vcf      = MUTECT2_SPLITPASS.out.indel_vcf    // [ val(meta), path(*.mutect2.PASS-INDEL.vcf.gz)         ]
+    indel_tbi      = MUTECT2_SPLITPASS.out.indel_tbi
+    vcf_all        = GATK4_FILTERMUTECTCALLS.out.vcf    // [ val(meta), path(*.mutect2.filtered.vcf.gz), published as *.mutect2.vcf.gz ]
+    tbi_all        = GATK4_FILTERMUTECTCALLS.out.tbi
+    vcf_raw        = MUTECT2_MERGEVCFS.out.vcf          // [ val(meta), path(raw merged VCF, not published) ]
     tbi_raw        = MUTECT2_MERGEVCFS.out.tbi
     vc_metrics_csv = Channel.empty()                    // the HaplotypeCaller-specific VC summary is not produced
     mqc_files      = ch_multiqc_files
