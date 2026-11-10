@@ -18,7 +18,7 @@ A Nextflow pipeline for whole-genome cytosine methylation and SNP variant callin
 
 Built at [The Jackson Laboratory](https://www.jax.org/) Genome Technologies core, extending
 [nf-core/fastquorum](https://nf-co.re/fastquorum) with rastair methylation-aware CpG methylation and SNP calling, and GATK
-HaplotypeCaller variant calling.
+HaplotypeCaller variant calling (or tumor-only GATK Mutect2 with `--somatic`).
 
 ---
 
@@ -43,7 +43,11 @@ to run a single analysis path regardless of library chemistry.
 8. M-bias QC report ([rastair](https://www.rastair.com/))
 9. Lambda (negative) and pUC19 (positive) methylation control QC
 10. CpG site mask generation for GATK (derived from the rastair call BED)
-11. DRAGstr model calibration + scatter-gather SNP/INDEL calling ([GATK HaplotypeCaller](https://gatk.broadinstitute.org/))
+11. Scatter-gather SNP/INDEL calling with CpG sites excluded, one of:
+    - default: DRAGstr model calibration + [GATK HaplotypeCaller](https://gatk.broadinstitute.org/) in DRAGEN mode, `DRAGENHardQUAL` filter, then read-orientation (`orientation`) and alt-read support (`low_alt_support`) flags on C>T/G>A calls (see [docs/usage.md](docs/usage.md#haplotypecaller-flags-orientation-and-low_alt_support))
+    - `--somatic` (GRCh38 only): tumor-only [GATK Mutect2](https://gatk.broadinstitute.org/) + FilterMutectCalls with germline resource, panel of normals, contamination estimate and read-orientation model (see [docs/usage.md](docs/usage.md#tumor-only-variant-calling-with-mutect2---somatic))
+
+    Calls are flagged in the `FILTER` column, not removed; PASS-only SNP, INDEL and combined VCFs are written as well.
 12. MultiQC report combining all QC metrics ([MultiQC](https://multiqc.info/))
 13. [Optional, `--annotate_vcf`, GRCh38 only] Annotated copies of the GATK and rastair VCFs: dbSNP, gnomAD, ClinVar, [SnpEff](https://pcingola.github.io/SnpEff/), dbNSFP (see [docs/usage.md](docs/usage.md#annotated-vcfs---annotate_vcf))
 
@@ -140,14 +144,15 @@ nextflow run . \
 | `--dict` | — | Path to sequence dictionary (`.dict`) |
 | `--bwamem2` | — | Path to bwa-mem2 index directory |
 | `--outdir` | — | Output directory (required) |
-| `--run_gatk` | `true` | Run GATK HaplotypeCaller variant calling; set to false for methylation only |
+| `--run_gatk` | `true` | Run GATK variant calling (HaplotypeCaller, or Mutect2 with `--somatic`); set to false for methylation only |
 | `--annotate_vcf` | `false` | Write annotated copies of the GATK and rastair VCFs (GRCh38 only); the original VCFs are not modified |
 | `--annotate_chroms` | `chr1`–`chr22`,`chrX`,`chrY` | Comma-separated chromosomes to annotate, for all annotated VCFs; records on other chromosomes are not in the annotated files |
 | `--align_raw_bam_chunks` | `1` | Number of parallel alignment chunks applied per samplesheet row (FASTQ pair); set > 1 for high-depth FASTQ pairs (4-8) |
 | `--filter_min_reads` | `1 0 0` | Minimum reads to retain a duplex consensus (format: `AB SS DS`) |
 | `--filter_max_base_error_rate` | `0.1` | Maximum per-base error rate for consensus filtering |
 | `--duplex_seq` | `true` | Duplex consensus mode; `false` for single-strand UMI libraries, which also needs `--groupreadsbyumi_strategy Adjacency --call_min_reads 1 --filter_min_reads 1` (see [docs/usage.md](docs/usage.md#duplex-and-single-strand-consensus---duplex_seq)) |
-| `--somatic` | `false` | Tumor-only GATK Mutect2 variant calling instead of HaplotypeCaller (GRCh38 only); files are named `<sample>.mutect2.*`. No effect with `--run_gatk false` |
+| `--somatic` | `false` | Tumor-only GATK Mutect2 variant calling instead of HaplotypeCaller (GRCh38 only); files are named `<sample>.mutect2.*`. No effect with `--run_gatk false` (see [docs/usage.md](docs/usage.md#tumor-only-variant-calling-with-mutect2---somatic)) |
+| `--hc_orientation` | `true` | HaplotypeCaller only: flag C>T/G>A calls whose alt reads are in one read-pair orientation (`orientation`) or with fewer than `--hc_low_alt_support_min` (2) alt reads (`low_alt_support`); see [docs/usage.md](docs/usage.md#haplotypecaller-flags-orientation-and-low_alt_support) |
 | `--rastair_rscript_dir` | `null` | Override rastair R scripts directory (uses bundled `bin/rastair_scripts/` by default) |
 
 ---
@@ -160,7 +165,10 @@ nextflow run . \
 │   ├── bam/               — duplex consensus BAM + index
 │   ├── methylation/       — per-CpG BED/VCF, per-read BED, M-bias HTML, methylKit, summaries
 │   │                        (+ annotated rastair VCF with --annotate_vcf)
-│   ├── variants/          — GATK VCFs, CpG site mask (+ annotated GATK VCFs with --annotate_vcf)
+│   ├── variants/          — GATK VCFs: <sample>.<caller>.vcf.gz (all calls, FILTER set) and
+│   │                        .PASS / .PASS-SNP / .PASS-INDEL.vcf.gz (PASS only), <caller> =
+│   │                        haplotypecaller or mutect2 (--somatic); CpG site mask
+│   │                        (+ annotated PASS SNP/INDEL VCFs with --annotate_vcf)
 │   └── qc/                — per-sample QC (alignment, coverage, duplex, FastQC, variant)
 ├── report/                — MultiQC HTML report
 └── pipeline_info/         — Nextflow execution reports and parameter logs

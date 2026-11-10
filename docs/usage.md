@@ -136,10 +136,27 @@ Reads carrying the alt base are counted at aligned bases and at soft-clipped bas
 `--somatic` replaces GATK HaplotypeCaller with tumor-only GATK Mutect2. `--run_gatk false` turns off every GATK variant caller, Mutect2 included, so `--somatic` has no effect then (methylation only). **GRCh38 only** (any other genome stops the run). There is no matched normal: germline variants are handled with the population germline resource (gnomAD AF-only) and a panel of normals, both set in the genome config, plus a contamination estimate from a common-SNP resource.
 
 - The same consensus BAM and the same rastair CpG mask are used as for HaplotypeCaller; CpG sites are excluded from calling.
-- Calls are **flagged, not removed**: `FilterMutectCalls` sets the `FILTER` column (`PASS` or the filter names) and every record stays in the files, as with the HaplotypeCaller `DRAGENHardQUAL` flag.
-- Mutect2 is scattered per chromosome and gathered per sample.
-- Output files are named `<sample>.mutect2.*` (see [docs/output.md](output.md#8-variant-calls)). With `--annotate_vcf` the annotated copies are `<sample>.mutect2.filtered-SNP.annotated.vcf.gz` and `...-INDEL.annotated.vcf.gz`.
+- Calls are **flagged, not removed**: `FilterMutectCalls` sets the `FILTER` column (`PASS` or the filter names) and every record stays in `<sample>.mutect2.vcf.gz`, as with the HaplotypeCaller flags; the `PASS*` files hold the PASS records.
+- Mutect2 is scattered per chromosome (chr1–22, X, Y) and gathered per sample.
+- FilterMutectCalls uses the germline resource, the panel of normals, the contamination estimate (GetPileupSummaries, CalculateContamination) and a read-orientation model learned from this sample (LearnReadOrientationModel), for duplex and single-strand libraries alike. A record can carry several filter names separated by `;`.
+- The HaplotypeCaller flags (`DRAGENHardQUAL`, the HaplotypeCaller `orientation` and `low_alt_support` checks, the `--hc_*` parameters) do not apply; Mutect2 has its own `orientation` filter.
+- Output files are named like the HaplotypeCaller ones, with `mutect2` in place of `haplotypecaller` (see [docs/output.md](output.md#mutect2---somatic)):
+
+  | File in `<sample>/variants/` | Records |
+  |---|---|
+  | `<sample>.mutect2.vcf.gz` | all calls, `FILTER` set by FilterMutectCalls |
+  | `<sample>.mutect2.PASS.vcf.gz` | `FILTER` = `PASS` only, SNPs and INDELs |
+  | `<sample>.mutect2.PASS-SNP.vcf.gz`, `.PASS-INDEL.vcf.gz` | the PASS file split by type |
+  | `<sample>.mutect2.PASS-SNP.annotated.vcf.gz`, `.PASS-INDEL.annotated.vcf.gz` | with `--annotate_vcf` |
+
+  Contamination, segment, filtering-statistics and read-orientation files go to `<sample>/qc/variant_call/`.
+- MultiQC shows bcftools stats of the Mutect2 PASS calls; the "Variant Calling Summary" table is produced only for HaplotypeCaller runs.
 - Without a matched normal, a germline-type sample will mostly produce germline-flagged calls; the `FILTER` column says which.
+
+```bash
+nextflow run /path/to/5baseTAPS/main.nf -profile sumner2_apptainer --input samplesheet.csv \
+    --genome GRCh38 --outdir results --somatic true
+```
 
 ### Consensus Calling Options
 
@@ -307,14 +324,16 @@ nextflow run /path/to/5baseTAPS/main.nf ... --genome GRCh38 --annotate_vcf true
 
 | Input VCF | New annotated file | Location |
 |-----------|--------------------|----------|
-| `<sample>.haplotypecaller.filtered-SNP.vcf.gz` | `<sample>.haplotypecaller.filtered-SNP.annotated.vcf.gz` (+ `.tbi`) | `<sample>/variants/` |
-| `<sample>.haplotypecaller.filtered-INDEL.vcf.gz` | `<sample>.haplotypecaller.filtered-INDEL.annotated.vcf.gz` (+ `.tbi`) | `<sample>/variants/` |
+| `<sample>.haplotypecaller.PASS-SNP.vcf.gz` | `<sample>.haplotypecaller.PASS-SNP.annotated.vcf.gz` (+ `.tbi`) | `<sample>/variants/` |
+| `<sample>.haplotypecaller.PASS-INDEL.vcf.gz` | `<sample>.haplotypecaller.PASS-INDEL.annotated.vcf.gz` (+ `.tbi`) | `<sample>/variants/` |
 | `<sample>.rastair_call.vcf.gz` | `<sample>.rastair_call.annotated.vcf.gz` (+ `.tbi`) | `<sample>/methylation/` |
+
+With `--somatic` the GATK files are `<sample>.mutect2.PASS-SNP.annotated.vcf.gz` and `<sample>.mutect2.PASS-INDEL.annotated.vcf.gz`. Only PASS records are annotated; flagged calls stay only in `<sample>.<caller>.vcf.gz`, without annotation.
 
 **What is a subset of the original**
 
 * **`--annotate_chroms` applies to all three annotated files** (GATK SNP, GATK INDEL and rastair). Only the listed chromosomes are annotated; records on any other chromosome are **left out** of the annotated files, not kept unannotated. The default is `chr1`–`chr22`, `chrX`, `chrY`. Give a shorter list to annotate only some chromosomes (for example `--annotate_chroms chr1,chr2`, which also means fewer tasks), or add contigs if you need them. The names must match the VCF contig names exactly (`chr1`, not `1`).
-* With the default list, the GATK annotated files contain the same records as the corresponding original VCFs, because HaplotypeCaller only calls `chr1`–`chr22`, `chrX`, `chrY`. With a shorter list they contain only the listed chromosomes.
+* With the default list, the GATK annotated files contain the same records as the corresponding PASS VCFs, because HaplotypeCaller and Mutect2 only call `chr1`–`chr22`, `chrX`, `chrY`. With a shorter list they contain only the listed chromosomes.
 * **The rastair annotated file is always a subset of `rastair_call.vcf.gz`.** The original is mostly CpG methylation rows with no variant (`ALT=.`); only records with a real ALT allele are annotated and kept, and only on the chromosomes in `--annotate_chroms`. With the default list, variant records on other contigs (alt, random, unplaced) are not in the annotated file.
 
 **Requirements**

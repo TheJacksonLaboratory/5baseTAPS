@@ -189,7 +189,7 @@ Rastair is methylation-aware and keeps CpG sites, so its transition/transversion
 
 ## Variant Calling Summary
 
-> **Source:** bcftools stats on `<sample>.haplotypecaller.filtered-SNP.vcf.gz` (PASS SNPs only, CpG-masked)
+> **Source:** bcftools stats on `<sample>.haplotypecaller.PASS.vcf.gz` (PASS SNPs and INDELs only, CpG-masked). HaplotypeCaller runs only: with `--somatic` (Mutect2) this table is not produced; see the bcftools stats sections below.
 
 | Metric | Expected | Investigate if |
 |--------|----------|---------------|
@@ -240,7 +240,7 @@ The mosdepth section shows per-chromosome coverage distribution plots. Key thing
 
 ## bcftools Stats Sections
 
-> **Source:** bcftools stats on `<sample>.haplotypecaller.filtered-SNP.vcf.gz`
+> **Source:** bcftools stats on `<sample>.haplotypecaller.PASS.vcf.gz`, or on `<sample>.mutect2.PASS.vcf.gz` with `--somatic` (PASS records only, CpG-masked)
 
 The bcftools stats section includes several sub-plots:
 
