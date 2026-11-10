@@ -116,6 +116,21 @@ nextflow run . -profile sumner2_apptainer --input samplesheet.csv --genome GRCh3
     --duplex_seq true --call_min_reads '2 1 1' --filter_min_reads '2 1 1'
 ```
 
+### HaplotypeCaller flags: `orientation` and `low_alt_support`
+
+After HaplotypeCaller and the `DRAGENHardQUAL` filter, a PASS C>T or G>A call (single ALT, gnomAD AF absent or below `--hc_orientation_gnomad_af_max`) is checked against the consensus BAM. Calls are **flagged, not removed**: the `FILTER` column changes from `PASS` to the flag name in `<sample>.haplotypecaller.vcf.gz`, and `<sample>.haplotypecaller.PASS*.vcf.gz` hold the records that stay PASS (see [docs/output.md](output.md#8-variant-calls)).
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `--hc_orientation` | `true` | Run the check; needs a gnomAD AF-only VCF (`--gnomad_af`, or `gnomad_af` in the genome config) |
+| `--hc_orientation_lr_min` | `3` | `orientation` when the likelihood ratio of artifact (Beta(100,1)) versus balanced (Beta(10,10)) read-pair orientation of the alt reads is at least this |
+| `--hc_orientation_min_alt_reads` | `2` | ... and at least this many reads carry the alt base |
+| `--hc_low_alt_support_min` | `2` | After the orientation check, remaining PASS candidates with fewer reads carrying the alt base get `low_alt_support`; `0` disables |
+| `--hc_orientation_gnomad_af_max` | `0.01` | Only calls with gnomAD AF absent or below this are evaluated |
+| `--hc_orientation_chunk_size` | `100000` | Candidate sites per counting task |
+
+Reads carrying the alt base are counted at aligned bases and at soft-clipped bases, because HaplotypeCaller uses soft-clipped bases.
+
 ### Tumor-only variant calling with Mutect2 (`--somatic`)
 
 `--somatic` replaces GATK HaplotypeCaller with tumor-only GATK Mutect2. `--run_gatk false` turns off every GATK variant caller, Mutect2 included, so `--somatic` has no effect then (methylation only). **GRCh38 only** (any other genome stops the run). There is no matched normal: germline variants are handled with the population germline resource (gnomAD AF-only) and a panel of normals, both set in the genome config, plus a contamination estimate from a common-SNP resource.

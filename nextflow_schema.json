@@ -110,6 +110,12 @@
                     "fa_icon": "fas fa-sort-numeric-up",
                     "description": "Minimum number of alt reads in the consensus BAM for the orientation flag."
                 },
+                "hc_low_alt_support_min": {
+                    "type": "integer",
+                    "default": 2,
+                    "fa_icon": "fas fa-sort-numeric-down",
+                    "description": "After the orientation check, evaluated calls still PASS with fewer reads carrying the alt base (aligned bases and soft-clipped bases counted) get the filter low_alt_support. 0 disables."
+                },
                 "hc_orientation_gnomad_af_max": {
                     "type": "number",
                     "default": 0.01,

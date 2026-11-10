@@ -57,12 +57,13 @@ $OUTDIR/
     │   │   ├── <sample>.lambda_negCtrl.methylation_summary.tsv
     │   │   └── <sample>.puc19_posCtrl.methylation_summary.tsv
     │   ├── variants/
-    │   │   ├── <sample>.haplotypecaller.filtered-SNP.vcf.gz    ← Primary SNPs
-    │   │   ├── <sample>.haplotypecaller.filtered-SNP.vcf.gz.tbi
-    │   │   ├── <sample>.haplotypecaller.filtered-INDEL.vcf.gz
-    │   │   ├── <sample>.haplotypecaller.filtered-INDEL.vcf.gz.tbi
-    │   │   ├── <sample>.haplotypecaller.filtered-{SNP,INDEL}.annotated.vcf.gz{,.tbi}   ← only with --annotate_vcf
-    │   │   ├── <sample>.haplotypecaller.vcf.gz
+    │   │   ├── <sample>.haplotypecaller.PASS-SNP.vcf.gz         ← Primary SNPs (FILTER = PASS only)
+    │   │   ├── <sample>.haplotypecaller.PASS-SNP.vcf.gz.tbi
+    │   │   ├── <sample>.haplotypecaller.PASS-INDEL.vcf.gz
+    │   │   ├── <sample>.haplotypecaller.PASS-INDEL.vcf.gz.tbi
+    │   │   ├── <sample>.haplotypecaller.PASS.vcf.gz             ← SNPs + INDELs, FILTER = PASS only
+    │   │   ├── <sample>.haplotypecaller.PASS.vcf.gz.tbi
+    │   │   ├── <sample>.haplotypecaller.vcf.gz                  ← all records, FILTER set (PASS or flag names)
     │   │   ├── <sample>.haplotypecaller.vcf.gz.tbi
     │   │   ├── <sample>.rastair_cpg_sites.bed.gz
     │   │   └── <sample>.rastair_cpg_sites.bed.gz.tbi
@@ -329,11 +330,13 @@ These files are used to estimate TAPS conversion efficiency and validate assay p
 
 ### 8. Variant Calls
 
-* **`<sample>/variants/<sample>.haplotypecaller.filtered-SNP.vcf.gz`** / **`.tbi`**: PASS germline SNPs after GATK DRAGENHardQUAL filtering and CpG-site masking. The CpG mask excludes genomic CpG positions where TAPS 5mC→T conversion is indistinguishable from a true C>T SNP, substantially reducing false-positive SNP calls in TAPS data.
+* **`<sample>/variants/<sample>.haplotypecaller.vcf.gz`** / **`.tbi`**: every HaplotypeCaller call (chr1–22, X, Y; CpG sites excluded) with its `FILTER` set; nothing is removed. `PASS` or the name of the flag that moved the record out of PASS (one flag per record, in this order):
+  * `DRAGENHardQUAL`: QUAL < 10.4139 (GATK dragen-mode hard filter).
+  * `orientation`: a C>T/G>A call (PASS, single ALT, gnomAD AF absent or < `--hc_orientation_gnomad_af_max`) whose alt reads are concentrated in the damage read-pair orientation (F1R2 for ref C, F2R1 for ref G), as expected for TAPS conversion or DNA damage on one original strand. The rule is a likelihood ratio of Beta(100,1) (artifact) versus Beta(10,10) (balanced) orientation of the alt reads, the shapes of GATK's read-orientation model; flagged when LR ≥ `--hc_orientation_lr_min` (3) and at least `--hc_orientation_min_alt_reads` (2) reads carry the alt. Alt reads are counted in the consensus BAM at aligned bases and at soft-clipped bases (HaplotypeCaller uses soft-clipped bases). The same filter label is used by Mutect2 (`--somatic`), which learns its own orientation model.
+  * `low_alt_support`: an evaluated C>T/G>A call still PASS after the orientation check with fewer than `--hc_low_alt_support_min` (2) reads carrying the alt base (aligned or soft-clipped), although HaplotypeCaller reports alt support from realigned reads. `0` disables the flag.
+  Evaluated records also carry `INFO/ORI_N` (reads with the alt base), `ORI_K` (of those, in the damage orientation), `ORI_LR`, `ORI_NCLIP` (of ORI_N, alt base in a soft clip) and `ORI_GNAF` (gnomAD AF).
 
-* **`<sample>/variants/<sample>.haplotypecaller.filtered-INDEL.vcf.gz`** / **`.tbi`**: PASS germline INDELs after hard filtering.
-
-* **`<sample>/variants/<sample>.haplotypecaller.vcf.gz`** / **`.tbi`**: Unfiltered merged VCF from all 24 scattered HaplotypeCaller shards (chr1–22, X, Y). Use the `FILTER` field (`PASS` vs `DRAGENHardQUAL`) to select high-confidence variants.
+* **`<sample>/variants/<sample>.haplotypecaller.PASS.vcf.gz`** / **`.tbi`**: the records whose `FILTER` is exactly `PASS`, SNPs and INDELs: the file to use for downstream analysis. **`.PASS-SNP.vcf.gz`** and **`.PASS-INDEL.vcf.gz`** (+ `.tbi`) split it by type. A multi-allelic record of mixed type (`SNP,INDEL`, or `SNP,OVERLAP` with a spanning deletion) appears in both. CpG sites are excluded: the CpG mask removes genomic CpG positions where TAPS 5mC→T conversion is indistinguishable from a true C>T SNP.
 
 * **Annotated copies (optional, `--annotate_vcf`)**: `<sample>.haplotypecaller.filtered-SNP.annotated.vcf.gz` and `...-INDEL.annotated.vcf.gz` in `variants/`, `<sample>.rastair_call.annotated.vcf.gz` in `methylation/`. See [Annotated VCFs](#annotated-vcfs-optional) below.
 
@@ -520,9 +523,10 @@ Three curves (CS, DS, SS) plotted as **total reads allocated to families of size
 | `<s>.methylation_summary.tsv` | `<s>/methylation/` | Per-chromosome and genome-wide CpG coverage + global methylation % |
 | `<s>.lambda_negCtrl.methylation_summary.tsv` | `<s>/methylation/` | Lambda spike-in methylation summary (conversion efficiency QC) |
 | `<s>.puc19_posCtrl.methylation_summary.tsv` | `<s>/methylation/` | pUC19 spike-in methylation summary (positive control QC) |
-| `<s>.haplotypecaller.filtered-SNP.vcf.gz{,.tbi}` | `<s>/variants/` | **Primary SNPs** — PASS germline SNPs, CpG-masked, GATK hard-filtered |
-| `<s>.haplotypecaller.filtered-INDEL.vcf.gz{,.tbi}` | `<s>/variants/` | PASS germline INDELs after hard filtering |
-| `<s>.haplotypecaller.vcf.gz{,.tbi}` | `<s>/variants/` | Unfiltered merged GATK HC VCF (all variants, use FILTER field) |
+| `<s>.haplotypecaller.PASS-SNP.vcf.gz{,.tbi}` | `<s>/variants/` | **Primary SNPs** — FILTER = PASS only, CpG-masked |
+| `<s>.haplotypecaller.PASS-INDEL.vcf.gz{,.tbi}` | `<s>/variants/` | INDELs, FILTER = PASS only |
+| `<s>.haplotypecaller.PASS.vcf.gz{,.tbi}` | `<s>/variants/` | SNPs and INDELs, FILTER = PASS only |
+| `<s>.haplotypecaller.vcf.gz{,.tbi}` | `<s>/variants/` | All HC records with FILTER set: `PASS`, `DRAGENHardQUAL`, `orientation`, `low_alt_support` |
 | `<s>.rastair_cpg_sites.bed.gz{,.tbi}` | `<s>/variants/` | Sample-specific CpG site mask (REF + NEW CpGs called by rastair) used for GATK HC exclusion |
 | `<s>_1_fastqc.html{,.zip}` | `<s>/qc/fastqc/` | FastQC quality report for R1 raw reads |
 | `<s>_2_fastqc.html{,.zip}` | `<s>/qc/fastqc/` | FastQC quality report for R2 raw reads |
