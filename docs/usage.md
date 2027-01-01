@@ -456,7 +456,7 @@ nextflow run /path/to/5baseTAPS/main.nf -profile sumner2_apptainer -params-file 
 Pin a specific pipeline version with `-r`:
 
 ```bash
-nextflow run /path/to/5baseTAPS/main.nf -r 1.0.0 ...
+nextflow run /path/to/5baseTAPS/main.nf -r 2.0.0 ...
 ```
 
 The version is recorded in all pipeline reports and the MultiQC summary.
