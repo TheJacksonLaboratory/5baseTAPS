@@ -277,6 +277,8 @@ chr1      12986558  12986559  .     1.00      +       0      3    3       0    6
 
   This is a rastair-specific VCF format, not a standard GATK/DeepVariant variant VCF.
 
+  The `##contig` lengths in the header are taken from the reference `.fai` (rastair 2.1.1 writes different lengths; the pipeline replaces them).
+
   > **Note:** The SNP calls here are a by-product of rastair's methylation calling — they are produced opportunistically from the same duplex reads without the dedicated SNP-calling optimisations (DRAGEN model, DragSTR calibration, scatter-gather per chromosome) applied by the GATK HaplotypeCaller workflow. For variant analysis, prefer the `<sample>/haplotypecaller/<sample>.haplotypecaller.*.vcf.gz` outputs.
 
 ---
