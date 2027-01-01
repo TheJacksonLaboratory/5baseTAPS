@@ -216,9 +216,11 @@ def validateInputSamplesheet(input) {
 // Get attribute from genome config file e.g. fasta
 //
 def getGenomeAttribute(attribute) {
-    if (params.genomes && params.genome && params.genomes.containsKey(params.genome)) {
-        if (params.genomes[params.genome].containsKey(attribute)) {
-            return params.genomes[params.genome][attribute]
+    // hg38 is looked up as GRCh38 (same redirect as in main.nf, whose params.replace does not reach this script)
+    def genome = params.genome == 'hg38' && params.genomes?.containsKey('GRCh38') ? 'GRCh38' : params.genome
+    if (params.genomes && genome && params.genomes.containsKey(genome)) {
+        if (params.genomes[genome].containsKey(attribute)) {
+            return params.genomes[genome][attribute]
         }
     }
     return null
@@ -262,7 +264,33 @@ def toolBibliographyText() {
     return reference_text
 }
 
-def methodsDescriptionText(mqc_methods_yaml) {
+//
+// Variant-calling part of the methods text and references for one MultiQC report type (none | germline | somatic).
+// Each report states only the caller it contains, and the text depends on the report type only (not on the launch).
+//
+def callerMethods(mode) {
+    def mckenna = "<li>McKenna, A., Hanna, M., Banks, E., Sivachenko, A., Cibulskis, K., Kernytsky, A., Garimella, K., Altshuler, D., Gabriel, S., Daly, M., &amp; DePristo, M. A. (2010). The Genome Analysis Toolkit: A MapReduce framework for analyzing next-generation DNA sequencing data. Genome Research, 20(9), 1297-1303. doi: <a href=\"https://doi.org/10.1101/gr.107524.110\">10.1101/gr.107524.110</a></li>"
+    def benjamin = "<li>Benjamin, D., Sato, T., Cibulskis, K., Getz, G., Stewart, C., &amp; Lichtenstein, L. (2019). Calling somatic SNVs and indels with Mutect2. bioRxiv. doi: <a href=\"https://doi.org/10.1101/861054\">10.1101/861054</a></li>"
+    def danecek = "<li>Danecek, P., Bonfield, J. K., et al. (2021). Twelve years of SAMtools and BCFtools. GigaScience, 10(2), giab008. doi: <a href=\"https://doi.org/10.1093/gigascience/giab008\">10.1093/gigascience/giab008</a></li>"
+    if (mode == 'germline') {
+        return [
+            text: "Germline variant calling was performed with GATK HaplotypeCaller (<a href=\"https://doi.org/10.1101/gr.107524.110\">McKenna <em>et al.</em>, 2010</a>), excluding CpG sites with the rastair CpG mask; the PASS calls were summarised with bcftools stats (<a href=\"https://doi.org/10.1093/gigascience/giab008\">Danecek <em>et al.</em>, 2021</a>).",
+            bibliography: mckenna + " " + danecek,
+        ]
+    }
+    if (mode == 'somatic') {
+        return [
+            text: "Somatic variant calling (tumor-only) was performed with GATK Mutect2 (<a href=\"https://doi.org/10.1101/861054\">Benjamin <em>et al.</em>, 2019</a>) using a germline resource and a panel of normals, excluding CpG sites with the rastair CpG mask; calls were flagged with GATK FilterMutectCalls (read-orientation model and, when a contamination resource was provided, a contamination estimate) and the PASS calls were summarised with bcftools stats (<a href=\"https://doi.org/10.1093/gigascience/giab008\">Danecek <em>et al.</em>, 2021</a>).",
+            bibliography: benjamin + " " + mckenna + " " + danecek,
+        ]
+    }
+    return [
+        text: "No GATK variant calling was performed (--run_gatk none); the SNP calls in this report are the rastair calls.",
+        bibliography: "",
+    ]
+}
+
+def methodsDescriptionText(mqc_methods_yaml, mode = 'none') {
     def meta = [:]
     meta.workflow = workflow.toMap()
     meta["manifest_map"] = workflow.manifest.toMap()
@@ -284,6 +312,11 @@ def methodsDescriptionText(mqc_methods_yaml) {
     // Tool references
     meta["tool_citations"] = toolCitationText().replaceAll(", \\.", ".").replaceAll("\\. \\.", ".").replaceAll(", \\.", ".")
     meta["tool_bibliography"] = toolBibliographyText()
+
+    // Variant-calling text and references of this report type
+    def caller = callerMethods(mode)
+    meta["caller_text"] = caller.text
+    meta["caller_bibliography"] = caller.bibliography
 
     def methods_text = mqc_methods_yaml.text
 

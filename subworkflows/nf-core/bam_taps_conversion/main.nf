@@ -11,6 +11,7 @@ include { PERREAD      } from '../../../modules/nf-core/rastair/perread/main'
 include { TABIX_TABIX          } from '../../../modules/local/tabix_tabix/main'
 include { PERCHROMOSOME_MBIAS as MBIAS } from '../../local/perChr_mbias/main'
 include { METHYLKIT    } from '../../../modules/nf-core/rastair/methylkit/main'
+include { BCFTOOLS_REHEADER } from '../../../modules/local/bcftools/reheader/main'
 
 workflow BAM_TAPS_CONVERSION {
 
@@ -35,6 +36,13 @@ workflow BAM_TAPS_CONVERSION {
         ch_fasta_index,
     )
     ch_versions = ch_versions.mix(RASTAIR_CALL.out.versions)
+
+    // correct the contig lengths in the VCF header (the published VCF and everything downstream use this copy)
+    BCFTOOLS_REHEADER(
+        RASTAIR_CALL.out.vcf,
+        ch_fasta_index,
+    )
+    ch_versions = ch_versions.mix(BCFTOOLS_REHEADER.out.versions)
 
     //
     // STEP 1b: per-read methylation calls for M-bias analysis (runs in parallel with CALL)
@@ -83,7 +91,7 @@ workflow BAM_TAPS_CONVERSION {
     emit:
     mbias            = MBIAS.out.html                   // channel: [ val(meta), path("*.html")    ]
     bed              = RASTAIR_CALL.out.bed                     // channel: [ val(meta), path("*.bed.gz")  ]
-    vcf              = RASTAIR_CALL.out.vcf                     // channel: [ val(meta), path("*.vcf.gz")  ]
+    vcf              = BCFTOOLS_REHEADER.out.vcf                // channel: [ val(meta), path("*.vcf.gz")  ]
     perread          = PERREAD.out.bed                  // channel: [ val(meta), path("*.bed.gz")  ]
     methylkit        = METHYLKIT.out.methylkit          // channel: [ val(meta), path("*.txt.gz")  ]
     meth_summary     = METH_SUMMARY.out.tsv             // channel: [ val(meta), path("*.tsv")     ]

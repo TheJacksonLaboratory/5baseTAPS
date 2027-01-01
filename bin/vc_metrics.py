@@ -6,14 +6,31 @@ Parses bcftools stats output (from PASS-filtered SNP VCF) and extracts
 key variant summary statistics.
 
 Usage:
-    taps_vc_metrics.py <sample_id> <bcftools_stats.txt>
+    taps_vc_metrics.py <sample_id> <bcftools_stats.txt> [germline|somatic]
 
-Output:
-    {sample_id}_variant_calling_mqc.tsv  — table: SNP/INDEL counts + Ti/Tv
+Output (mode germline, the default):
+    {sample_id}_haplotypecaller_variant_calling_mqc.tsv  — HaplotypeCaller table: SNP/INDEL counts
+Output (mode somatic):
+    {sample_id}_mutect2_variant_calling_mqc.tsv          — Mutect2 table, own MultiQC section
 """
 
 import sys
 import csv
+
+
+# Per-mode MultiQC section: the germline names are unchanged from earlier releases.
+MODES = {
+    "germline": {
+        "id": "variant_calling", "section": "Variant Calling Summary (germline, HaplotypeCaller)",
+        "caller": "GATK HaplotypeCaller germline", "file": "haplotypecaller_variant_calling",
+        "multiallelic_help": "positions with >2 alleles; typically a small fraction of total variants in germline WGS data.",
+    },
+    "somatic": {
+        "id": "variant_calling_somatic", "section": "Variant Calling Summary (somatic, Mutect2)",
+        "caller": "GATK Mutect2 tumor-only somatic", "file": "mutect2_variant_calling",
+        "multiallelic_help": "positions with >2 alleles (0 means Mutect2 reported no such site).",
+    },
+}
 
 
 def parse_bcftools_stats(path):
@@ -61,10 +78,14 @@ def write_tsv(path, comment_header, column_headers, data_row):
 
 
 def main():
-    if len(sys.argv) != 3:
-        sys.exit(f"Usage: {sys.argv[0]} <sample_id> <bcftools_stats.txt>")
+    if len(sys.argv) not in (3, 4):
+        sys.exit(f"Usage: {sys.argv[0]} <sample_id> <bcftools_stats.txt> [germline|somatic]")
 
     sample_id = sys.argv[1]
+    mode      = sys.argv[3] if len(sys.argv) == 4 else "germline"
+    if mode not in MODES:
+        sys.exit(f"mode must be one of {', '.join(MODES)} (got '{mode}')")
+    m = MODES[mode]
     stats     = parse_bcftools_stats(sys.argv[2])
 
     snps         = stats["snps"]
@@ -80,31 +101,35 @@ def main():
         snp_pct = indel_pct = ""
 
     variants_header = [
-        "id: 'variant_calling'",
-        "section_name: 'Variant Calling Summary'",
+        f"id: '{m['id']}'",
+        f"section_name: '{m['section']}'",
         "description: >",
-        "  GATK HaplotypeCaller germline variant call summary (PASS SNPs and INDELs).",
-        "  Computed from bcftools stats on the hard-filtered, PASS-only VCF.",
-        "help_text: >",
-        "  **SNPs** and **INDELs** are counted after hard-filtering and restricting",
-        "  to PASS variants. SNPs are further filtered with the TAPS CpG mask to",
+        f"  {m['caller']} variant call summary (PASS SNPs and INDELs).",
+        "  Computed from bcftools stats on the PASS-only VCF.",
+        "helptext: |",
+        "  **SNPs** and **INDELs** are counted after filtering, restricting",
+        "  to PASS variants. Calls are further filtered with the TAPS CpG mask to",
         "  exclude positions where TAPS 5mC→T conversion could be mistaken for a",
         "  C>T single nucleotide variant.",
         "",
-        "  **Ti/Tv ratio:** transition/transversion ratio. Expected ~2.0–2.1 for",
-        "  whole-genome germline SNPs in a typical human sample. Lower values may",
-        "  indicate false-positive calls; higher values can indicate CpG enrichment.",
+        "  **Ti/Tv:** not shown here. The Ti/Tv of the sample is reported from the",
+        "  rastair SNP calls (section 'Ti/Tv (rastair SNP calls)'): these GATK calls",
+        "  exclude CpG sites, so their Ti/Tv is not representative.",
         "",
-        "  **Multiallelic sites:** positions with >2 alleles; typically a small",
-        "  fraction of total variants in germline WGS data.",
+        "  **Total** is SNPs + INDELs. **MNPs / other** (multi-nucleotide variants and other",
+        "  record types) are listed separately and are not part of Total; Total + MNPs / other",
+        "  can differ from the bcftools record count in the General Statistics table when a",
+        "  site carries both a SNP and an INDEL allele.",
+        "",
+        f"  **Multiallelic sites:** {m['multiallelic_help']}",
         "plot_type: 'table'",
         "pconfig:",
-        "  id: 'variant_calling_table'",
-        "  title: 'Variant Calling Summary'",
-        "col_config:",
+        f"  id: '{m['id']}_table'",
+        f"  title: '{m['section']}'",
+        "headers:",
         "  Total variants:",
         "    title: 'Total'",
-        "    description: 'Total PASS variants (SNPs + INDELs)'",
+        "    description: 'PASS SNPs + INDELs (MNPs and other record types are not included, see MNPs / other)'",
         "    format: '{:,d}'",
         "  SNPs:",
         "    title: 'SNPs'",
@@ -119,22 +144,20 @@ def main():
         "    title: 'INDELs'",
         "    description: 'PASS insertions and deletions'",
         "    format: '{:,d}'",
+        "  MNPs / other:",
+        "    title: 'MNPs / other'",
+        "    description: 'PASS multi-nucleotide variants and other record types (not part of Total)'",
+        "    format: '{:,d}'",
         "  Multiallelic:",
         "    title: 'Multiallelic'",
         "    description: 'Sites with more than 2 alleles'",
         "    format: '{:,d}'",
-        "  Ti/Tv:",
-        "    title: 'Ti/Tv'",
-        "    description: 'Transition/Transversion ratio (expected ~2.0–2.1 for WGS)'",
-        "    min: 1.8",
-        "    max: 2.4",
-        "    scale: 'RdYlGn'",
     ]
     write_tsv(
-        f"{sample_id}_variant_calling_mqc.tsv",
+        f"{sample_id}_{m['file']}_mqc.tsv",
         variants_header,
-        ["Sample", "Total variants", "SNPs", "SNP %", "INDELs", "Multiallelic", "Ti/Tv"],
-        [sample_id, total_vars, snps, snp_pct, indels, multiallelic, tstv_ratio],
+        ["Sample", "Total variants", "SNPs", "SNP %", "INDELs", "MNPs / other", "Multiallelic"],
+        [sample_id, total_vars, snps, snp_pct, indels, stats["mnps"] + stats["others"], multiallelic],
     )
 
 

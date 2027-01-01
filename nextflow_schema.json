@@ -76,10 +76,70 @@
                     "description": "Split FASTQ into N chunks for parallel alignment then merge. 1 = disabled (original path). 4 recommended for 500M+ reads."
                 },
                 "run_gatk": {
+                    "type": [
+                        "string",
+                        "boolean"
+                    ],
+                    "default": "germline",
+                    "enum": [
+                        "none",
+                        "germline",
+                        "somatic",
+                        "both",
+                        "true",
+                        "false",
+                        true,
+                        false
+                    ],
+                    "fa_icon": "fas fa-dna",
+                    "description": "GATK variant calling: none (methylation only), germline (HaplotypeCaller, default), somatic (tumor-only Mutect2, GRCh38 only) or both. Legacy values: true = germline, false = none (deprecated)."
+                },
+                "somatic": {
+                    "type": "boolean",
+                    "default": false,
+                    "fa_icon": "fas fa-microscope",
+                    "description": "Deprecated: use --run_gatk somatic (Mutect2 only) or --run_gatk both. With the default --run_gatk germline, --somatic switches to Mutect2; no effect with --run_gatk none."
+                },
+                "hc_orientation": {
                     "type": "boolean",
                     "default": true,
-                    "fa_icon": "fas fa-dna",
-                    "description": "Run GATK variant calling workflow. Set to false to skip (methylation-only runs)."
+                    "fa_icon": "fas fa-arrows-alt-h",
+                    "description": "HaplotypeCaller path: flag PASS single-ALT C>T/G>A SNPs whose alt reads are concentrated in one read-pair orientation (F1R2 for ref C, F2R1 for ref G) with FILTER 'orientation' (flagged, not removed). Needs the gnomAD AF-only VCF; skipped with a warning when the genome has none (only GRCh38 is configured). Used with --run_gatk germline or both."
+                },
+                "gnomad_af": {
+                    "type": "string",
+                    "fa_icon": "fas fa-file",
+                    "description": "gnomAD AF-only VCF (bgzipped, tabix-indexed) for --hc_orientation. Defaults to gnomad_af of the genome config."
+                },
+                "hc_orientation_lr_min": {
+                    "type": "number",
+                    "default": 3,
+                    "fa_icon": "fas fa-balance-scale",
+                    "description": "Flag when the likelihood ratio of artifact (Beta(100,1)) versus balanced (Beta(10,10)) orientation of the alt reads is at least this value (the shapes of GATK's read-orientation model)."
+                },
+                "hc_orientation_min_alt_reads": {
+                    "type": "integer",
+                    "default": 2,
+                    "fa_icon": "fas fa-sort-numeric-up",
+                    "description": "Minimum number of alt reads in the consensus BAM for the orientation flag."
+                },
+                "hc_low_alt_support_min": {
+                    "type": "integer",
+                    "default": 2,
+                    "fa_icon": "fas fa-sort-numeric-down",
+                    "description": "After the orientation check, evaluated calls still PASS with fewer reads carrying the alt base (aligned bases and soft-clipped bases counted) get the filter low_alt_support. 0 disables."
+                },
+                "hc_orientation_gnomad_af_max": {
+                    "type": "number",
+                    "default": 0.01,
+                    "fa_icon": "fas fa-percent",
+                    "description": "Only calls whose gnomAD AF is absent or below this value are evaluated for the orientation flag."
+                },
+                "hc_orientation_chunk_size": {
+                    "type": "integer",
+                    "default": 100000,
+                    "fa_icon": "fas fa-th-large",
+                    "description": "Candidate sites per counting task of the orientation flag."
                 },
                 "annotate_vcf": {
                     "type": "boolean",
@@ -100,11 +160,13 @@
                 },
                 "plot_vbias": {
                     "type": "boolean",
+                    "default": false,
                     "fa_icon": "fas fa-chart-bar",
                     "description": "Enable per-fragment V-bias heatmap in the M-bias report. Adds ~10 GB and ~3 min per chromosome to MBIAS_PER_CHR."
                 },
                 "plot_gc": {
                     "type": "boolean",
+                    "default": false,
                     "fa_icon": "fas fa-chart-line",
                     "description": "Enable GC/CpG/depth bias plots in the M-bias report. Requires the reference FASTA and the rastair call VCF."
                 },

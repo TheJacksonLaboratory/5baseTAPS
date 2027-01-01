@@ -7,7 +7,6 @@
 include { paramsSummaryMap } from 'plugin/nf-schema'
 include { paramsSummaryMultiqc } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 include { softwareVersionsToYAML } from '../subworkflows/nf-core/utils_nfcore_pipeline'
-include { methodsDescriptionText } from '../subworkflows/local/utils_nfcore_fastquorum_pipeline'
 
 include { ALIGN_BAM as ALIGN_RAW_BAM    } from '../modules/local/align_bam/main'
 include { ALIGN_BAM as ALIGN_RAW_CHUNK  } from '../modules/local/align_bam/main'
@@ -354,20 +353,8 @@ workflow FASTQUORUM {
     ch_multiqc_files = ch_multiqc_files.mix(
         ch_workflow_summary.collectFile(name: 'workflow_summary_mqc.yaml')
     )
-    ch_multiqc_custom_methods_description = params.multiqc_methods_description
-        ? file(params.multiqc_methods_description, checkIfExists: true)
-        : file("${projectDir}/assets/methods_description_template.yml", checkIfExists: true)
-    ch_methods_description = Channel.value(
-        methodsDescriptionText(ch_multiqc_custom_methods_description)
-    )
-
+    // The methods description is made per report type in main.nf (it names the variant caller of that report)
     ch_multiqc_files = ch_multiqc_files.mix(ch_collated_versions)
-    ch_multiqc_files = ch_multiqc_files.mix(
-        ch_methods_description.collectFile(
-            name: 'methods_description_mqc.yaml',
-            sort: true,
-        )
-    )
 
     emit:
     multiqc_files       = ch_multiqc_files                // channel: all mqc input files for MULTIQC
