@@ -21,12 +21,11 @@ The JAX-GT Nextflow pipeline integrates frameworks from [nf-core/fastquorum](htt
 **Supported reference genomes** (use `--genome <key>`):
 
 Pre-built (bwa-mem2 indices locally cached on JAX HPC):
-* `CHM13` — Homo sapiens T2T CHM13v2 (default)
-* `GRCh38` — Homo sapiens GRCh38 / hg38 [NCBI]
+* `GRCh38` — Homo sapiens GRCh38 / hg38 [NCBI] (default); `--genome hg38` is redirected to it
+* `CHM13` — Homo sapiens T2T CHM13v2; no Mutect2, no annotation, and no orientation check by default
 
 Available via [iGenomes](https://nf-co.re/docs/usage/reference_genomes) (downloaded automatically on first use):
 * `GRCh37` — Homo sapiens GRCh37 [Ensembl]
-* `hg38` — Homo sapiens hg38 [UCSC]
 * `hg19` — Homo sapiens hg19 [UCSC]
 * `GRCm38` — Mus musculus GRCm38 [Ensembl]
 * `mm10` — Mus musculus mm10 [UCSC]
@@ -278,7 +277,7 @@ chr1      12986558  12986559  .     1.00      +       0      3    3       0    6
 
   This is a rastair-specific VCF format, not a standard GATK/DeepVariant variant VCF.
 
-  > **Note:** The SNP calls here are a by-product of rastair's methylation calling — they are produced opportunistically from the same duplex reads without the dedicated SNP-calling optimisations (DRAGEN model, DragSTR calibration, scatter-gather per chromosome) applied by the GATK HaplotypeCaller workflow. For variant analysis, prefer the `variants/<sample>.haplotypecaller.*.vcf.gz` outputs.
+  > **Note:** The SNP calls here are a by-product of rastair's methylation calling — they are produced opportunistically from the same duplex reads without the dedicated SNP-calling optimisations (DRAGEN model, DragSTR calibration, scatter-gather per chromosome) applied by the GATK HaplotypeCaller workflow. For variant analysis, prefer the `<sample>/haplotypecaller/<sample>.haplotypecaller.*.vcf.gz` outputs.
 
 ---
 
@@ -355,11 +354,13 @@ These files are used to estimate TAPS conversion efficiency and validate assay p
 |------|---------|
 | `<sample>.<caller>.vcf.gz` (+ `.tbi`) | every call, with its `FILTER` set (`PASS` or the filter names); nothing is removed |
 | `<sample>.<caller>.PASS.vcf.gz` (+ `.tbi`) | the records whose `FILTER` is exactly `PASS`, SNPs and INDELs: **the file to use for downstream analysis** |
-| `<sample>.<caller>.PASS-SNP.vcf.gz`, `.PASS-INDEL.vcf.gz` (+ `.tbi`) | the PASS file split by type. A multi-allelic record of mixed type (`SNP,INDEL`, or `SNP,OVERLAP` with a spanning deletion) appears in both |
+| `<sample>.<caller>.PASS-SNP.vcf.gz`, `.PASS-INDEL.vcf.gz` (+ `.tbi`) | the PASS file split by type. A multi-allelic record of mixed type (`SNP,INDEL`, or `SNP,OVERLAP` with a spanning deletion) appears in both. Multi-nucleotide variants (MNPs, written by Mutect2) are in **neither**; they are only in the PASS file |
 
 Both callers read the consensus BAM, call chr1–22, X and Y, and exclude CpG sites: the CpG mask (`<sample>.rastair_cpg_sites.bed.gz`, below) removes genomic CpG positions where TAPS 5mC→T conversion is indistinguishable from a true C>T SNP.
 
 #### HaplotypeCaller
+
+The `orientation` and `low_alt_support` flags and the `INFO/ORI_*` fields below are applied by default only with `--genome GRCh38` (or `hg38`), because they need a gnomAD AF-only VCF. With other genomes, including `CHM13`, they are skipped with a warning and the only flag is `DRAGENHardQUAL`, unless `--gnomad_af` gives a file in that genome's coordinates.
 
 * **`<sample>/haplotypecaller/<sample>.haplotypecaller.vcf.gz`** / **`.tbi`**: every HaplotypeCaller call (chr1–22, X, Y; CpG sites excluded) with its `FILTER` set; nothing is removed. `PASS` or the name of the flag that moved the record out of PASS (one flag per record, in this order):
   * `DRAGENHardQUAL`: QUAL < 10.4139 (GATK dragen-mode hard filter).
@@ -375,7 +376,7 @@ Both callers read the consensus BAM, call chr1–22, X and Y, and exclude CpG si
 Tumor-only GATK Mutect2, with `--run_gatk somatic` or `both` (GRCh38 only; see [docs/usage.md](usage.md#tumor-only-variant-calling-with-mutect2)). There is no matched normal.
 
 * **`<sample>/mutect2/<sample>.mutect2.vcf.gz`** / **`.tbi`**: every Mutect2 call after FilterMutectCalls, with its `FILTER` set; nothing is removed. Unlike the HaplotypeCaller file, a record can carry **several filter names separated by `;`** (for example `clustered_events;germline`), as written by FilterMutectCalls. Common names: `germline` (likely germline, from the gnomAD germline resource), `panel_of_normals`, `clustered_events`, `haplotype`, `map_qual`, `orientation` (read-orientation artifact, from the model learned by LearnReadOrientationModel on this sample). The definitions of all names are in the VCF header (`##FILTER` lines).
-* **`<sample>/mutect2/<sample>.mutect2.PASS.vcf.gz`**, **`.PASS-SNP.vcf.gz`**, **`.PASS-INDEL.vcf.gz`** (+ `.tbi`): the records whose `FILTER` is exactly `PASS`.
+* **`<sample>/mutect2/<sample>.mutect2.PASS.vcf.gz`**, **`.PASS-SNP.vcf.gz`**, **`.PASS-INDEL.vcf.gz`** (+ `.tbi`): the records whose `FILTER` is exactly `PASS`. Mutect2 writes adjacent substitutions as one MNP record; MNPs are in `.PASS.vcf.gz` but in neither `.PASS-SNP` nor `.PASS-INDEL`, so use `.PASS.vcf.gz` when they matter.
 * The HaplotypeCaller flags `DRAGENHardQUAL`, `low_alt_support` and the `INFO/ORI_*` fields are **not** applied to the Mutect2 calls; Mutect2 has its own `orientation` filter.
 * **`<sample>/mutect2/qc/`**: `<sample>.mutect2.bcftools_stats.txt` (bcftools stats on `<sample>.mutect2.PASS.vcf.gz`), `<sample>.mutect2.filtered.vcf.gz.filteringStats.tsv` (FilterMutectCalls statistics), `<sample>.mutect2.contamination.table` and `<sample>.mutect2.segments.table` (CalculateContamination), `<sample>.mutect2.read-orientation-model.tar.gz` (LearnReadOrientationModel), and the three MultiQC tables below. No `dragstr_model.txt`.
 * In the MultiQC report the bcftools stats sections show the Mutect2 PASS calls; the Mutect2 calls are reported in `report/somatic/5-base_somatic_multiqc_report.html` (a separate report from the HaplotypeCaller one, also with `--run_gatk both`). Its three Mutect2 tables are in `<sample>/mutect2/qc/`: "Variant Calling Summary (somatic, Mutect2)" (`<sample>_mutect2_variant_calling_mqc.tsv`, from the PASS calls), "Mutect2 Filtering" (`<sample>_mutect2_filtering_mqc.tsv`, from `filteringStats.tsv`) and "Mutect2 Contamination" (`<sample>_mutect2_contamination_mqc.tsv`, from `contamination.table`; only with a contamination resource). The HaplotypeCaller table belongs to the germline report.
@@ -389,9 +390,9 @@ Tumor-only GATK Mutect2, with `--run_gatk somatic` or `both` (GRCh38 only; see [
 #### Annotated VCFs (optional)
 
 Written only with `--annotate_vcf true` (GRCh38 only, see [docs/usage.md](usage.md#annotated-vcfs---annotate_vcf)):
-`<sample>.<caller>.PASS-SNP.annotated.vcf.gz`, `<sample>.<caller>.PASS-INDEL.annotated.vcf.gz` (in the folder of their caller, `haplotypecaller/` or `mutect2/`, following `--run_gatk`) and `<sample>.rastair_call.annotated.vcf.gz` (in `rastair/`), each with a `.tbi` index. Each is a copy of its original VCF with annotation added; CHROM, POS, REF, ALT, QUAL, FILTER and the sample columns are unchanged. The GATK annotated files are made from the PASS-only VCFs, so their `FILTER` is `PASS`; calls flagged in `<sample>.<caller>.vcf.gz` are not annotated. (`QUAL` keeps its value but may be written as `8.0` instead of `8`.)
+`<sample>.<caller>.PASS-SNP.annotated.vcf.gz`, `<sample>.<caller>.PASS-INDEL.annotated.vcf.gz` (in the folder of their caller, `haplotypecaller/` or `mutect2/`, following `--run_gatk`) and `<sample>.rastair_call.annotated.vcf.gz` (in `rastair/`), each with a `.tbi` index. Each is a copy of its original VCF with annotation added; CHROM, POS, REF, ALT, QUAL, FILTER and the sample columns are unchanged. The GATK annotated files are made from the PASS-only VCFs, so their `FILTER` is `PASS`; calls flagged in `<sample>.<caller>.vcf.gz` are not annotated. **Mutect2 MNPs are not annotated**, because they are in neither the PASS-SNP nor the PASS-INDEL file. (`QUAL` keeps its value but may be written as `8.0` instead of `8`.)
 
-> **Which records are in the annotated files:** `--annotate_chroms` (default `chr1`–`chr22`, `chrX`, `chrY`) applies to all three annotated files; records on other chromosomes are not included. The GATK annotated files then contain the same records as their PASS-only originals (HaplotypeCaller and Mutect2 only call those chromosomes), unless you give a shorter list. **The rastair annotated file is always a subset of `rastair_call.vcf.gz`:** only records with a real ALT allele; CpG methylation rows (`ALT=.`) and variant records on other contigs are not included.
+> **Which records are in the annotated files:** `--annotate_chroms` (default `chr1`–`chr22`, `chrX`, `chrY`) applies to all three annotated files; records on other chromosomes are not included. The GATK annotated files then contain the same records as their PASS-SNP and PASS-INDEL originals (HaplotypeCaller and Mutect2 only call those chromosomes), unless you give a shorter list. **The rastair annotated file is always a subset of `rastair_call.vcf.gz`:** only records with a real ALT allele; CpG methylation rows (`ALT=.`) and variant records on other contigs are not included.
 
 **Sources** (versions as configured on the JAX Elion cluster; other sites set their own in the genome config):
 
@@ -442,8 +443,9 @@ The exact commands and resource paths used are recorded in the VCF header (`##bc
 | **`<s>/qc/coverage/<s>.mosdepth.summary.txt`** | Mean, median, and percentile WGS coverage |
 | **`<s>/qc/duplex/<s>.duplex_seq_metrics.duplex_yield_metrics.txt`** | Duplex yield: input reads, consensus reads, fold-reduction |
 | **`<s>/qc/duplex/<s>.duplex_seq_metrics.duplex_qc.pdf`** | fgbio duplex QC summary PDF |
-| **`<s>/haplotypecaller/qc/<s>.haplotypecaller.bcftools_stats.txt`** | bcftools stats on PASS SNP VCF |
+| **`<s>/haplotypecaller/qc/<s>.haplotypecaller.bcftools_stats.txt`** | bcftools stats on the PASS VCF (SNPs and INDELs) |
 | **`<s>/haplotypecaller/qc/<s>.haplotypecaller.dragstr_model.txt`** | DRAGEN STR model calibration parameters |
+| **`<s>/mutect2/qc/<s>.mutect2.bcftools_stats.txt`** | bcftools stats on the Mutect2 PASS VCF |
 | **`<s>/rastair/<s>.rastair_mbias.html`** | M-bias report (M-bias, V-bias, GC/CpG density bias) |
 | **`<s>/qc/fastqc/<s>_1_fastqc.html`** | FastQC quality report for R1 raw reads |
 
@@ -569,7 +571,7 @@ Three curves (CS, DS, SS) plotted as **total reads allocated to families of size
 | `<s>.haplotypecaller.PASS-INDEL.vcf.gz{,.tbi}` | `<s>/haplotypecaller/` | INDELs, FILTER = PASS only |
 | `<s>.haplotypecaller.PASS.vcf.gz{,.tbi}` | `<s>/haplotypecaller/` | SNPs and INDELs, FILTER = PASS only |
 | `<s>.haplotypecaller.vcf.gz{,.tbi}` | `<s>/haplotypecaller/` | All HC records with FILTER set: `PASS`, `DRAGENHardQUAL`, `orientation`, `low_alt_support` |
-| `<s>.mutect2.PASS-SNP.vcf.gz`, `.PASS-INDEL.vcf.gz`, `.PASS.vcf.gz` `{,.tbi}` | `<s>/mutect2/` | `--run_gatk somatic` or `both`: Mutect2 records with FILTER = PASS only, CpG-masked |
+| `<s>.mutect2.PASS-SNP.vcf.gz`, `.PASS-INDEL.vcf.gz`, `.PASS.vcf.gz` `{,.tbi}` | `<s>/mutect2/` | `--run_gatk somatic` or `both`: Mutect2 records with FILTER = PASS only, CpG-masked. MNPs are only in `.PASS.vcf.gz` |
 | `<s>.mutect2.vcf.gz{,.tbi}` | `<s>/mutect2/` | `--run_gatk somatic` or `both`: all Mutect2 records with FILTER set by FilterMutectCalls (`PASS` or `;`-separated filter names) |
 | `<s>.<caller>.PASS-SNP.annotated.vcf.gz`, `.PASS-INDEL.annotated.vcf.gz` `{,.tbi}` | `<s>/<caller>/` | `--annotate_vcf` only: annotated copies of the PASS SNP / INDEL VCFs |
 | `<s>.rastair_call.annotated.vcf.gz{,.tbi}` | `<s>/rastair/` | `--annotate_vcf` only: annotated copy of the rastair records with an ALT allele |

@@ -9,6 +9,7 @@ HC orientation flag, step 3 (apply). Reads the VCF and the per-chunk count table
 Reads carrying the alt base are counted at aligned bases and at soft-clipped bases (hc_orientation_skew.py).
 LR = BetaBinomial(k | n; 100, 1) / BetaBinomial(k | n; 10, 10): artifact vs non-artifact fraction of alt reads in the damage orientation
 (the shapes of GATK LearnReadOrientationModelEngine / ReadOrientationFilter: artifact F1R2 fraction Beta(100,1), non-artifact Beta(10,10)).
+Without --counts (check skipped) the records are passed through and no FILTER/INFO definitions are added.
 Python 3.6 / pysam 0.15.x (no math.comb).
 """
 import argparse
@@ -51,21 +52,23 @@ def main():
                 res[(c, int(pos), ref, alt)] = (gaf, int(n), int(k), int(nc))
 
     vf = pysam.VariantFile(a.vcf)
-    desc = ('Read-orientation artifact: alt reads (aligned or soft-clipped bases) of a C>T/G>A call are concentrated in one read-pair orientation '
-            '(F1R2 for ref C, F2R1 for ref G), as expected for conversion or damage on one original strand. '
-            'Set when alt reads >= %d and the likelihood ratio of artifact (Beta(100,1)) versus balanced (Beta(10,10)) orientation '
-            'of the alt reads is >= %g; evaluated only for PASS single-ALT SNPs with gnomAD AF absent or < %g'
-            % (a.min_alt_reads, a.lr_min, a.gnomad_af_max))
-    vf.header.filters.add(a.filter_id, None, None, desc)
-    desc2 = ('Low alt support: a C>T/G>A call that is PASS after the orientation check, with fewer than %d consensus reads carrying the alt base '
-             '(aligned bases and soft-clipped bases counted); evaluated only for PASS single-ALT SNPs with gnomAD AF absent or < %g'
-             % (a.low_alt_support_min, a.gnomad_af_max))
-    vf.header.filters.add(a.low_alt_support_id, None, None, desc2)
-    vf.header.info.add('ORI_N', 1, 'Integer', 'Alt reads counted in the consensus BAM for the read-orientation check')
-    vf.header.info.add('ORI_K', 1, 'Integer', 'Of ORI_N, alt reads in the damage orientation (F1R2 for ref C, F2R1 for ref G)')
-    vf.header.info.add('ORI_LR', 1, 'Float', 'Likelihood ratio artifact (Beta(100,1)) versus balanced (Beta(10,10)) orientation of the alt reads')
-    vf.header.info.add('ORI_NCLIP', 1, 'Integer', 'Of ORI_N, alt reads whose alt base is in a soft-clipped end (not an aligned base)')
-    vf.header.info.add('ORI_GNAF', 1, 'Float', 'gnomAD AF of the allele (absent: not set)')
+    # the FILTER and INFO definitions are added only when the check ran (count tables given); otherwise the header stays as it was
+    if a.counts:
+        desc = ('Read-orientation artifact: alt reads (aligned or soft-clipped bases) of a C>T/G>A call are concentrated in one read-pair orientation '
+                '(F1R2 for ref C, F2R1 for ref G), as expected for conversion or damage on one original strand. '
+                'Set when alt reads >= %d and the likelihood ratio of artifact (Beta(100,1)) versus balanced (Beta(10,10)) orientation '
+                'of the alt reads is >= %g; evaluated only for PASS single-ALT SNPs with gnomAD AF absent or < %g'
+                % (a.min_alt_reads, a.lr_min, a.gnomad_af_max))
+        vf.header.filters.add(a.filter_id, None, None, desc)
+        desc2 = ('Low alt support: a C>T/G>A call that is PASS after the orientation check, with fewer than %d consensus reads carrying the alt base '
+                 '(aligned bases and soft-clipped bases counted); evaluated only for PASS single-ALT SNPs with gnomAD AF absent or < %g'
+                 % (a.low_alt_support_min, a.gnomad_af_max))
+        vf.header.filters.add(a.low_alt_support_id, None, None, desc2)
+        vf.header.info.add('ORI_N', 1, 'Integer', 'Alt reads counted in the consensus BAM for the read-orientation check')
+        vf.header.info.add('ORI_K', 1, 'Integer', 'Of ORI_N, alt reads in the damage orientation (F1R2 for ref C, F2R1 for ref G)')
+        vf.header.info.add('ORI_LR', 1, 'Float', 'Likelihood ratio artifact (Beta(100,1)) versus balanced (Beta(10,10)) orientation of the alt reads')
+        vf.header.info.add('ORI_NCLIP', 1, 'Integer', 'Of ORI_N, alt reads whose alt base is in a soft-clipped end (not an aligned base)')
+        vf.header.info.add('ORI_GNAF', 1, 'Float', 'gnomAD AF of the allele (absent: not set)')
     out = pysam.VariantFile(a.out, 'wz', header=vf.header)
     n_eval = n_flag = n_low = n_rec = 0
     for rec in vf:

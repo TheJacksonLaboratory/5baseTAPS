@@ -57,6 +57,12 @@ workflow {
     // in Groovy, so every `if (params.duplex_seq)` would take the duplex branch. Convert it once here.
     params.replace('duplex_seq', params.duplex_seq.toString().toBoolean())
 
+    // --genome hg38 is the same human build as GRCh38: use the GRCh38 reference and resources (gnomAD, Mutect2, annotation).
+    if (params.genome == 'hg38' && params.genomes?.containsKey('GRCh38')) {
+        log.warn("--genome hg38: using the GRCh38 reference and resources (same chr1-22, X and Y sequence; other contigs differ from UCSC hg38).")
+        params.replace('genome', 'GRCh38')
+    }
+
     // Populate genome params from the genome config when not explicitly provided.
     // Must run before any subworkflow that reads params.fasta / params.bwamem2.
     if (!params.fasta     && getGenomeAttribute('fasta'))     params.replace('fasta',     getGenomeAttribute('fasta'))
@@ -290,8 +296,8 @@ workflow JAXGT_5BASETAPS {
     if (run_hc) {
         def hc_gnomad = params.gnomad_af ?: getGenomeAttribute('gnomad_af')
         if (hc_orientation && !hc_gnomad) {
-            log.error("hc_orientation: no gnomAD AF-only VCF; set --gnomad_af, define gnomad_af in the genome config, or use --hc_orientation false")
-            exit(1)
+            log.warn("No gnomAD AF-only VCF for --genome ${params.genome}: skipping the HaplotypeCaller 'orientation' and 'low_alt_support' flags. Give --gnomad_af to run them.")
+            hc_orientation = false
         }
 
         GATK(

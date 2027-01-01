@@ -104,7 +104,7 @@
                     "type": "boolean",
                     "default": true,
                     "fa_icon": "fas fa-arrows-alt-h",
-                    "description": "HaplotypeCaller path: flag PASS single-ALT C>T/G>A SNPs whose alt reads are concentrated in one read-pair orientation (F1R2 for ref C, F2R1 for ref G) with FILTER 'orientation' (flagged, not removed). Needs the gnomAD AF-only VCF. Used with --run_gatk germline or both."
+                    "description": "HaplotypeCaller path: flag PASS single-ALT C>T/G>A SNPs whose alt reads are concentrated in one read-pair orientation (F1R2 for ref C, F2R1 for ref G) with FILTER 'orientation' (flagged, not removed). Needs the gnomAD AF-only VCF; skipped with a warning when the genome has none (only GRCh38 is configured). Used with --run_gatk germline or both."
                 },
                 "gnomad_af": {
                     "type": "string",

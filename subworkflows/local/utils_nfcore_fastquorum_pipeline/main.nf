@@ -216,9 +216,11 @@ def validateInputSamplesheet(input) {
 // Get attribute from genome config file e.g. fasta
 //
 def getGenomeAttribute(attribute) {
-    if (params.genomes && params.genome && params.genomes.containsKey(params.genome)) {
-        if (params.genomes[params.genome].containsKey(attribute)) {
-            return params.genomes[params.genome][attribute]
+    // hg38 is looked up as GRCh38 (same redirect as in main.nf, whose params.replace does not reach this script)
+    def genome = params.genome == 'hg38' && params.genomes?.containsKey('GRCh38') ? 'GRCh38' : params.genome
+    if (params.genomes && genome && params.genomes.containsKey(genome)) {
+        if (params.genomes[genome].containsKey(attribute)) {
+            return params.genomes[genome][attribute]
         }
     }
     return null
