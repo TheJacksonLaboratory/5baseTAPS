@@ -32,7 +32,7 @@
 
   > McKenna A, Hanna M, Banks E, Sivachenko A, Cibulskis K, Kernytsky A, Garimella K, Altshuler D, Gabriel S, Daly M, DePristo MA. The Genome Analysis Toolkit: A MapReduce framework for analyzing next-generation DNA sequencing data. Genome Res. 2010 Sep;20(9):1297-303. doi: 10.1101/gr.107524.110. PubMed PMID: 20644199.
 
-- [GATK Mutect2](https://doi.org/10.1101/861054) (`--somatic`)
+- [GATK Mutect2](https://doi.org/10.1101/861054) (`--run_gatk somatic` or `both`)
 
   > Benjamin D, Sato T, Cibulskis K, Getz G, Stewart C, Lichtenstein L. Calling Somatic SNVs and Indels with Mutect2. bioRxiv. 2019 Dec 2. doi: 10.1101/861054
 

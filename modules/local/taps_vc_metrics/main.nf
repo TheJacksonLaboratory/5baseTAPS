@@ -19,10 +19,12 @@ process TAPS_VC_METRICS {
 
     script:
     def prefix = task.ext.prefix ?: "${meta.id}"
+    def mode   = task.ext.mode ?: 'germline'   // germline | somatic (own MultiQC section)
     """
     vc_metrics.py \\
         ${prefix} \\
-        ${stats_txt}
+        ${stats_txt} \\
+        ${mode}
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
@@ -32,8 +34,10 @@ process TAPS_VC_METRICS {
 
     stub:
     def prefix = task.ext.prefix ?: "${meta.id}"
+    def mode   = task.ext.mode ?: 'germline'
+    def tool   = mode == 'somatic' ? 'mutect2' : 'haplotypecaller'
     """
-    touch ${prefix}_variant_calling_mqc.tsv
+    touch ${prefix}_${tool}_variant_calling_mqc.tsv
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

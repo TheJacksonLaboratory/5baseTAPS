@@ -1,12 +1,23 @@
 # 5baseTAPS MultiQC Report: Interpretation Guide
 
-The MultiQC report (`report/multiqc_report.html`) is the first place to review after a pipeline run. It aggregates QC metrics from every step — raw reads through variant calling — into a single HTML file.
+The MultiQC report is the first place to review after a pipeline run. It aggregates QC metrics from every step — raw reads through variant calling — into a single HTML file. There is one report per run type (`--run_gatk`):
+
+| `--run_gatk` | Report | Variant sections |
+|---|---|---|
+| `none` | `report/5-base_multiqc_report.html` | none (alignment, duplex, coverage, methylation and rastair Ti/Tv only) |
+| `germline` (default) | `report/germline/5-base_germline_multiqc_report.html` | HaplotypeCaller |
+| `somatic` | `report/somatic/5-base_somatic_multiqc_report.html` | Mutect2 |
+| `both` | the germline and the somatic report | one caller each |
+
+All reports share the same base sections; only the caller sections differ, so a report from an earlier run is not changed when you later run another caller with `-resume`.
 
 This guide describes each section of the report, the metrics shown, expected ranges, and what to investigate when values fall outside those ranges.
 
 ---
 
 ## Report Layout
+
+Each report's title is `5-base/TAPS QC Summary Report`; the line below it names the run type and caller (`Germline variant calling (HaplotypeCaller)`, `Somatic variant calling (Mutect2, tumor-only)` or `No GATK variant calling`).
 
 The report opens with a **General Statistics** table at the top, followed by custom TAPS sections pinned below it, then native tool sections (FastQC, mosdepth, bcftools). Sections are ordered roughly by workflow step.
 
@@ -17,14 +28,18 @@ The report opens with a **General Statistics** table at the top, followed by cus
 | ↓ | Duplex UMI Metrics |
 | ↓ | Duplex Family Size Distribution |
 | ↓ | CpG Methylation Summary |
-| ↓ | Read Partitioning |
 | ↓ | CpG Methylation: Sample + Controls |
-| ↓ | WGS Coverage |
+| ↓ | Read Partitioning |
 | ↓ | Ti/Tv (rastair SNP calls) |
-| ↓ | Variant Calling Summary |
-| ↓ | FastQC (per-section plots) |
+| ↓ | Variant Calling Summary (germline, HaplotypeCaller) — germline report only |
+| ↓ | Variant Calling Summary (somatic, Mutect2); Mutect2 Filtering; Mutect2 Contamination — somatic report only |
+| ↓ | WGS Coverage |
 | ↓ | mosdepth (coverage distribution) |
-| Bottom | bcftools stats |
+| ↓ | bcftools stats (caller report only) |
+| ↓ | FastQC (per-section plots) |
+| Bottom | Software Versions, Methods Description, Workflow Summary |
+
+The section order is the same in all reports; the report without a GATK caller (`--run_gatk none`) simply has no caller sections.
 
 > The M-bias plot and duplex QC PDF are supplementary files not included in the MultiQC report. See the [output reference](./output.md) for their descriptions.
 
@@ -48,7 +63,7 @@ The top table gives one row per sample with the most important cross-tool metric
 | Variants | bcftools | Total PASS variants (SNPs + INDELs) |
 | SNPs | bcftools | PASS SNPs |
 | INDELs | bcftools | PASS INDELs |
-| Ti/Tv (rastair) | rastair SNP calls | Transition/Transversion ratio of the rastair SNPs (CpG sites included). It is the only Ti/Tv reported, for every run (HaplotypeCaller or `--somatic` Mutect2). The bcftools Ti/Tv of the GATK calls is hidden: those calls exclude CpG sites, so it is not representative and not comparable with the usual 2.0–2.1 |
+| Ti/Tv (rastair) | rastair SNP calls | Transition/Transversion ratio of the rastair SNPs (CpG sites included). It is the only Ti/Tv reported, for every run (HaplotypeCaller, Mutect2 or both). The bcftools Ti/Tv of the GATK calls is hidden: those calls exclude CpG sites, so it is not representative and not comparable with the usual 2.0–2.1 |
 
 ---
 
@@ -72,9 +87,9 @@ These counts are from the pre-deduplication flagstat and reflect raw reads mappe
 
 | Metric | Description | Expected range |
 |--------|-------------|---------------|
-| Raw reads | Total reads before UMI deduplication | — |
-| Consensus reads | Reads after UMI deduplication | — |
-| Fold reduction | Raw reads ÷ consensus reads | 1.1–3× for WGS at 30–50× depth |
+| Raw pairs | Read pairs before UMI deduplication (primary reads in the prededup flagstat ÷ 2, so half the Mapping Summary read count) | — |
+| Consensus pairs | Read pairs after UMI deduplication (primary reads in the postdedup flagstat ÷ 2) | — |
+| Fold reduction | Raw pairs ÷ consensus pairs | 1.1–3× for WGS at 30–50× depth |
 | Duplex yield % | % of UMI families with reads on both strands (DS families) | Low at WGS depth; higher at ultra-deep; see note below |
 | Ideal duplex yield % | Expected duplex yield under ideal equal-strand-sampling model | Benchmark for observed yield |
 | DS families | Dual-strand families: source molecules with both strands captured (ds_families) | — |
@@ -189,7 +204,16 @@ Rastair is methylation-aware and keeps CpG sites, so its transition/transversion
 
 ## Variant Calling Summary
 
-> **Source:** bcftools stats on `<sample>.haplotypecaller.PASS.vcf.gz` (PASS SNPs and INDELs only, CpG-masked). HaplotypeCaller runs only: with `--somatic` (Mutect2) this table is not produced; see the bcftools stats sections below.
+Two sections of the same layout, one per caller. Each is in the report of its own caller only.
+
+* **Variant Calling Summary (germline, HaplotypeCaller)**: bcftools stats on `<sample>.haplotypecaller.PASS.vcf.gz` (PASS SNPs and INDELs only, CpG-masked). `--run_gatk germline` or `both`.
+* **Variant Calling Summary (somatic, Mutect2)**: bcftools stats on `<sample>.mutect2.PASS.vcf.gz`. Somatic report (`--run_gatk somatic` or `both`), which also has the sections **Mutect2 Filtering** (FilterMutectCalls threshold, estimated FDR and sensitivity, and the false-positive and false-negative counts it reports per filter; the threshold is a per-sample cutoff on the probability that a call is a real somatic variant, chosen by the GATK default to maximise the F-score, so a higher value means stricter filtering; the FDR and sensitivity are model estimates from all candidate calls, not counts from the PASS VCF) and **Mutect2 Contamination** (CalculateContamination estimate and error; only when a contamination resource is configured).
+
+The tables have the columns Total (SNPs + INDELs), SNPs, SNP %, INDELs, MNPs / other (multi-nucleotide variants and other record types, not part of Total) and Multiallelic. Total + MNPs / other equals the bcftools record count in General Statistics for Mutect2; for HaplotypeCaller a site that carries both a SNP and an INDEL allele is counted in both columns.
+
+The **Software Versions** and **Methods Description** sections at the bottom of each report list the tools and references of that report's own caller (HaplotypeCaller or Mutect2, plus bcftools).
+
+The expected ranges below are for the germline table; they do not apply to tumor-only somatic calls.
 
 | Metric | Expected | Investigate if |
 |--------|----------|---------------|
@@ -240,7 +264,7 @@ The mosdepth section shows per-chromosome coverage distribution plots. Key thing
 
 ## bcftools Stats Sections
 
-> **Source:** bcftools stats on `<sample>.haplotypecaller.PASS.vcf.gz`, or on `<sample>.mutect2.PASS.vcf.gz` with `--somatic` (PASS records only, CpG-masked)
+> **Source:** bcftools stats on `<sample>.haplotypecaller.PASS.vcf.gz` and/or on `<sample>.mutect2.PASS.vcf.gz` with `--run_gatk somatic` or `both` (PASS records only, CpG-masked). Each report holds one caller, so a sample appears once, as `<sample>`.
 
 The bcftools stats section includes several sub-plots:
 

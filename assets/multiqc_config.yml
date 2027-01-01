@@ -15,6 +15,23 @@ report_section_order:
     order: 700
   methyl_summary:
     order: 600
+  methyl_controls:
+    order: 500
+  read_partitioning:
+    order: 400
+  rastair_titv:
+    order: 300
+  # Caller sections directly below Ti/Tv (only the section(s) of the report's own caller exist)
+  variant_calling:            # germline, HaplotypeCaller
+    order: 290
+  variant_calling_somatic:    # somatic, Mutect2
+    order: 290
+  somatic_filtering:
+    order: 280
+  somatic_contamination:
+    order: 270
+  coverage_metrics:           # WGS Coverage
+    order: 200
   # ── nf-core boilerplate pushed to the bottom ─────────────────────────────────
   "jax-gt-5basetaps-methods-description":
     order: -1000
@@ -46,6 +63,7 @@ extra_fn_clean_exts:
   - ".haplotypecaller.filtered-SNP"
   - ".haplotypecaller.filtered-INDEL"
   - ".haplotypecaller"
+  - ".mutect2"
   # FastQC R1/R2 — merges paired-end rows into one sample
   - "_1"
   - "_2"
@@ -61,7 +79,10 @@ extra_fn_clean_exts:
   - "_duplex_summary_mqc"
   - "_duplex_familysize_mqc"
   - "_coverage_metrics_mqc"
-  - "_variant_calling_mqc"
+  - "_haplotypecaller_variant_calling_mqc"
+  - "_mutect2_variant_calling_mqc"
+  - "_mutect2_filtering_mqc"
+  - "_mutect2_contamination_mqc"
   - "_rastair_titv_mqc"
 
 # ── General Statistics table: column order and visibility ────────────────────

@@ -239,6 +239,7 @@ workflow GATK_VARIANTCALL {
             sort: true,
             newLine: true,
         )
+        .set { ch_collated_versions }
 
     emit:
     snp_vcf        = BCFTOOLS_SPLITPASS.out.snp_vcf     // channel: [ val(meta), path(*.PASS-SNP.vcf.gz)           ]
@@ -250,6 +251,6 @@ workflow GATK_VARIANTCALL {
     vcf_raw        = GATK4_MERGEVCFS.out.vcf            // channel: [ val(meta), path(raw merged VCF, not published) ]
     tbi_raw        = GATK4_MERGEVCFS.out.tbi
     vc_metrics_csv   = TAPS_VC_METRICS.out.mqc             // channel: [ val(meta), path(*_mqc.tsv) ]
-    mqc_files        = ch_multiqc_files                    // channel: path(*_mqc.tsv)
+    mqc_files        = ch_multiqc_files.mix(ch_collated_versions)   // channel: path(*_mqc.tsv) + this workflow's software versions file
     versions         = ch_versions
 }
