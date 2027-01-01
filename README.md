@@ -7,7 +7,7 @@
 |   88P  /____Y88b   /  Y88b        Y888   |    888   
  \__8"  /      Y88b /    Y88b        "88__/     888   
 
-                   5baseTAPS 1.0.0
+                   5baseTAPS 2.0.0
 --------------------------------------------------------
 ```
 
@@ -18,7 +18,7 @@ A Nextflow pipeline for whole-genome cytosine methylation and SNP variant callin
 
 Built at [The Jackson Laboratory](https://www.jax.org/) Genome Technologies core, extending
 [nf-core/fastquorum](https://nf-co.re/fastquorum) with rastair methylation-aware CpG methylation and SNP calling, and GATK
-HaplotypeCaller variant calling (or tumor-only GATK Mutect2 with `--somatic`).
+HaplotypeCaller and/or tumor-only GATK Mutect2 variant calling (`--run_gatk`).
 
 ---
 
@@ -43,9 +43,10 @@ to run a single analysis path regardless of library chemistry.
 8. M-bias QC report ([rastair](https://www.rastair.com/))
 9. Lambda (negative) and pUC19 (positive) methylation control QC
 10. CpG site mask generation for GATK (derived from the rastair call BED)
-11. Scatter-gather SNP/INDEL calling with CpG sites excluded, one of:
-    - default: DRAGstr model calibration + [GATK HaplotypeCaller](https://gatk.broadinstitute.org/) in DRAGEN mode, `DRAGENHardQUAL` filter, then read-orientation (`orientation`) and alt-read support (`low_alt_support`) flags on C>T/G>A calls (see [docs/usage.md](docs/usage.md#haplotypecaller-flags-orientation-and-low_alt_support))
-    - `--somatic` (GRCh38 only): tumor-only [GATK Mutect2](https://gatk.broadinstitute.org/) + FilterMutectCalls with germline resource, panel of normals, contamination estimate and read-orientation model (see [docs/usage.md](docs/usage.md#tumor-only-variant-calling-with-mutect2---somatic))
+11. Scatter-gather SNP/INDEL calling with CpG sites excluded, selected with `--run_gatk` (see [docs/usage.md](docs/usage.md#variant-callers---run_gatk)):
+    - `germline` (default): DRAGstr model calibration + [GATK HaplotypeCaller](https://gatk.broadinstitute.org/) in DRAGEN mode, `DRAGENHardQUAL` filter, then read-orientation (`orientation`) and alt-read support (`low_alt_support`) flags on C>T/G>A calls (see [docs/usage.md](docs/usage.md#haplotypecaller-flags-orientation-and-low_alt_support))
+    - `somatic` (GRCh38 only): tumor-only [GATK Mutect2](https://gatk.broadinstitute.org/) + FilterMutectCalls with germline resource, panel of normals, contamination estimate and read-orientation model (see [docs/usage.md](docs/usage.md#tumor-only-variant-calling-with-mutect2))
+    - `both`: the two callers side by side; `none`: no variant calling (methylation only)
 
     Calls are flagged in the `FILTER` column, not removed; PASS-only SNP, INDEL and combined VCFs are written as well.
 12. MultiQC report combining all QC metrics ([MultiQC](https://multiqc.info/))
@@ -127,7 +128,7 @@ module load singularity nextflow
 nextflow run . \
     -profile sumner2_apptainer \
     --input samplesheet.csv \
-    --genome CHM13 \
+    --genome GRCh38 \
     --outdir results
 ```
 
@@ -138,21 +139,21 @@ nextflow run . \
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `--input` | — | Path to samplesheet CSV (required) |
-| `--genome` | `CHM13` | Reference genome key (`CHM13`,`GRCh38`,`GRCm38`, etc.) |
+| `--genome` | `GRCh38` | Reference genome key (`GRCh38`, `CHM13`, `GRCm38`, etc.). Mutect2, `--annotate_vcf` and (by default) the orientation check need `GRCh38` |
 | `--fasta` | — | Path to reference FASTA (if it differs from the `--genome` fasta, all indexes are rebuilt) |
 | `--fasta_fai` | — | Path to FASTA index (`.fai`) |
 | `--dict` | — | Path to sequence dictionary (`.dict`) |
 | `--bwamem2` | — | Path to bwa-mem2 index directory |
 | `--outdir` | — | Output directory (required) |
-| `--run_gatk` | `true` | Run GATK variant calling (HaplotypeCaller, or Mutect2 with `--somatic`); set to false for methylation only |
+| `--run_gatk` | `germline` | GATK variant calling: `none` (methylation only), `germline` (HaplotypeCaller), `somatic` (tumor-only Mutect2, GRCh38 only) or `both`. The old values `true` (= `germline`) and `false` (= `none`) still work, with a warning |
 | `--annotate_vcf` | `false` | Write annotated copies of the GATK and rastair VCFs (GRCh38 only); the original VCFs are not modified |
 | `--annotate_chroms` | `chr1`–`chr22`,`chrX`,`chrY` | Comma-separated chromosomes to annotate, for all annotated VCFs; records on other chromosomes are not in the annotated files |
 | `--align_raw_bam_chunks` | `1` | Number of parallel alignment chunks applied per samplesheet row (FASTQ pair); set > 1 for high-depth FASTQ pairs (4-8) |
 | `--filter_min_reads` | `1 0 0` | Minimum reads to retain a duplex consensus (format: `AB SS DS`) |
 | `--filter_max_base_error_rate` | `0.1` | Maximum per-base error rate for consensus filtering |
 | `--duplex_seq` | `true` | Duplex consensus mode; `false` for single-strand UMI libraries, which also needs `--groupreadsbyumi_strategy Adjacency --call_min_reads 1 --filter_min_reads 1` (see [docs/usage.md](docs/usage.md#duplex-and-single-strand-consensus---duplex_seq)) |
-| `--somatic` | `false` | Tumor-only GATK Mutect2 variant calling instead of HaplotypeCaller (GRCh38 only); files are named `<sample>.mutect2.*`. No effect with `--run_gatk false` (see [docs/usage.md](docs/usage.md#tumor-only-variant-calling-with-mutect2---somatic)) |
-| `--hc_orientation` | `true` | HaplotypeCaller only: flag C>T/G>A calls whose alt reads are in one read-pair orientation (`orientation`) or with fewer than `--hc_low_alt_support_min` (2) alt reads (`low_alt_support`); see [docs/usage.md](docs/usage.md#haplotypecaller-flags-orientation-and-low_alt_support) |
+| `--somatic` | `false` | Deprecated, use `--run_gatk somatic`. Still works with a warning: with the default `--run_gatk germline` it switches to Mutect2 |
+| `--hc_orientation` | `true` | `--run_gatk germline` or `both`: flag C>T/G>A calls whose alt reads are in one read-pair orientation (`orientation`) or with fewer than `--hc_low_alt_support_min` (2) alt reads (`low_alt_support`); see [docs/usage.md](docs/usage.md#haplotypecaller-flags-orientation-and-low_alt_support). Applied by default only with `GRCh38` (needs a gnomAD AF-only VCF); skipped with a warning for other genomes, including `CHM13`, unless `--gnomad_af` gives a file in that genome's coordinates |
 | `--rastair_rscript_dir` | `null` | Override rastair R scripts directory (uses bundled `bin/rastair_scripts/` by default) |
 
 ---
@@ -162,15 +163,16 @@ nextflow run . \
 ```
 <outdir>/
 ├── <sample>/
-│   ├── bam/               — duplex consensus BAM + index
-│   ├── methylation/       — per-CpG BED/VCF, per-read BED, M-bias HTML, methylKit, summaries
+│   ├── consensus_reads/   — duplex consensus BAM + index
+│   ├── rastair/           — per-CpG BED/VCF, per-read BED, M-bias HTML, methylKit, summaries, CpG site mask
 │   │                        (+ annotated rastair VCF with --annotate_vcf)
-│   ├── variants/          — GATK VCFs: <sample>.<caller>.vcf.gz (all calls, FILTER set) and
-│   │                        .PASS / .PASS-SNP / .PASS-INDEL.vcf.gz (PASS only), <caller> =
-│   │                        haplotypecaller or mutect2 (--somatic); CpG site mask
-│   │                        (+ annotated PASS SNP/INDEL VCFs with --annotate_vcf)
-│   └── qc/                — per-sample QC (alignment, coverage, duplex, FastQC, variant)
-├── report/                — MultiQC HTML report
+│   ├── haplotypecaller/   — (--run_gatk germline or both) <sample>.haplotypecaller.vcf.gz (all calls,
+│   │                        FILTER set) and .PASS / .PASS-SNP / .PASS-INDEL.vcf.gz (PASS only),
+│   │                        qc/ with the caller QC and MultiQC table (+ annotated VCFs with --annotate_vcf)
+│   ├── mutect2/           — (--run_gatk somatic or both) same layout as haplotypecaller/, qc/ also has
+│   │                        the filtering statistics and contamination files
+│   └── qc/                — shared per-sample QC (alignment, coverage, duplex, FastQC, base MultiQC tables)
+├── report/                — MultiQC reports: report/ (none), report/germline/, report/somatic/
 └── pipeline_info/         — Nextflow execution reports and parameter logs
 ```
 

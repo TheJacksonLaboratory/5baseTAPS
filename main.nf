@@ -20,7 +20,9 @@ include { MUTECT2_VARIANTCALL as MUTECT2 } from './workflows/mutect2_variantcall
 include { TAPS_RASTAIR_TITV } from './modules/local/taps_rastair_titv/main'
 include { ANNOTATE_VCF       } from './subworkflows/local/annotate_vcf/main'
 include { TAPS_QC_REPORT      } from './modules/local/taps_qc_report/main'
-include { TAPS_MULTIQC        } from './modules/local/taps_multiqc/main'
+include { TAPS_MULTIQC as MULTIQC_NONE     } from './modules/local/taps_multiqc/main'
+include { TAPS_MULTIQC as MULTIQC_GERMLINE } from './modules/local/taps_multiqc/main'
+include { TAPS_MULTIQC as MULTIQC_SOMATIC  } from './modules/local/taps_multiqc/main'
 include { PIPELINE_INITIALISATION } from './subworkflows/local/utils_nfcore_fastquorum_pipeline'
 include { PIPELINE_COMPLETION } from './subworkflows/local/utils_nfcore_fastquorum_pipeline'
 include { BWAMEM2_INDEX  } from './modules/nf-core/bwamem2/index/main'
@@ -33,6 +35,13 @@ include { SAMTOOLS_DICT  } from './modules/nf-core/samtools/dict/main'
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 include { getGenomeAttribute } from './subworkflows/local/utils_nfcore_fastquorum_pipeline'
+include { methodsDescriptionText } from './subworkflows/local/utils_nfcore_fastquorum_pipeline'
+
+// Methods description file of one MultiQC report type (none | germline | somatic)
+def methodsMqc(methods_template, mode) {
+    return Channel.value(methodsDescriptionText(methods_template, mode))
+        .collectFile(name: 'methods_description_mqc.yaml', sort: true)
+}
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -47,6 +56,12 @@ workflow {
     // A command-line --duplex_seq false arrives as the STRING 'false' on Nextflow 26.x, which is truthy
     // in Groovy, so every `if (params.duplex_seq)` would take the duplex branch. Convert it once here.
     params.replace('duplex_seq', params.duplex_seq.toString().toBoolean())
+
+    // --genome hg38 is the same human build as GRCh38: use the GRCh38 reference and resources (gnomAD, Mutect2, annotation).
+    if (params.genome == 'hg38' && params.genomes?.containsKey('GRCh38')) {
+        log.warn("--genome hg38: using the GRCh38 reference and resources (same chr1-22, X and Y sequence; other contigs differ from UCSC hg38).")
+        params.replace('genome', 'GRCh38')
+    }
 
     // Populate genome params from the genome config when not explicitly provided.
     // Must run before any subworkflow that reads params.fasta / params.bwamem2.
@@ -203,41 +218,61 @@ workflow JAXGT_5BASETAPS {
 
     //
     // WORKFLOW: GATK variant calling — non-CpG variants, CpG sites excluded via rastair mask
-    //   Skip with --run_gatk false for methylation-only runs.
-    //   --somatic replaces HaplotypeCaller with tumor-only Mutect2 (GRCh38 only); with --run_gatk false no GATK caller runs.
+    //   --run_gatk none | germline (default) | somatic | both
+    //     germline: HaplotypeCaller (+ orientation / low_alt_support flags); somatic: tumor-only Mutect2 (GRCh38 only);
+    //     both: the two callers side by side (neither uses the other's output); none: methylation only.
+    //   Legacy values still accepted with a warning: --run_gatk true = germline, false = none; --somatic = somatic.
     //
-    ch_vc_metrics_csv  = Channel.empty()
-    ch_gatk_mqc_files  = Channel.empty()
-    ch_vc_snp_vcf      = Channel.empty()
-    ch_vc_snp_tbi      = Channel.empty()
-    ch_vc_indel_vcf    = Channel.empty()
-    ch_vc_indel_tbi    = Channel.empty()
+    ch_hc_mqc_files    = Channel.empty()   // HaplotypeCaller sections (germline report)
+    ch_m2_mqc_files    = Channel.empty()   // Mutect2 sections (somatic report)
+    ch_ann_indexed     = Channel.empty()   // [ meta, callset, vcf, tbi ] for --annotate_vcf
 
+    def gatk_mode = params.run_gatk.toString().trim().toLowerCase()
+    def legacy_mode = [ 'true': 'germline', 'false': 'none' ]
+    if (legacy_mode.containsKey(gatk_mode)) {
+        log.warn("--run_gatk ${gatk_mode} is deprecated; use --run_gatk ${legacy_mode[gatk_mode]} (values: none, germline, somatic, both)")
+        gatk_mode = legacy_mode[gatk_mode]
+    }
     // A command-line value arrives as a string, and the string 'false' is truthy in Groovy.
-    def somatic = params.somatic.toString().toBoolean()
-    def run_gatk = params.run_gatk.toString().toBoolean()
+    if (params.somatic.toString().toBoolean()) {
+        if (gatk_mode == 'germline') {
+            log.warn("--somatic is deprecated; use --run_gatk somatic (or --run_gatk both for HaplotypeCaller and Mutect2). Running Mutect2 instead of HaplotypeCaller.")
+            gatk_mode = 'somatic'
+        }
+        else if (gatk_mode == 'none') {
+            log.warn("--somatic is deprecated and has no effect with --run_gatk none (no GATK variant calling)")
+        }
+        else {
+            log.warn("--somatic is deprecated and ignored: --run_gatk ${gatk_mode} already selects the callers")
+        }
+    }
+    def gatk_modes = [ 'none', 'germline', 'somatic', 'both' ]
+    if (!(gatk_mode in gatk_modes)) {
+        log.error("--run_gatk must be one of ${gatk_modes.join(', ')} (got '${params.run_gatk}')")
+        exit(1)
+    }
+    def run_hc       = gatk_mode in [ 'germline', 'both' ]
+    def mutect2      = gatk_mode in [ 'somatic', 'both' ]
     def annotate_vcf = params.annotate_vcf.toString().toBoolean()
-    // run_gatk false: no GATK variant caller at all (HaplotypeCaller or Mutect2); --somatic then has no effect
-    def mutect2 = run_gatk && somatic
     // HaplotypeCaller read-orientation flag (FILTER 'orientation'); needs the gnomAD AF-only VCF (--gnomad_af or the genome config)
     def hc_orientation = params.hc_orientation.toString().toBoolean()
-    def vc_label = mutect2 ? 'mutect2.PASS' : 'haplotypecaller.PASS'
+    log.info("GATK variant calling: --run_gatk ${gatk_mode}" + (run_hc ? ' (HaplotypeCaller)' : '') + (mutect2 ? ' (Mutect2)' : ''))
+
+    def ch_cpg_mask = RASTAIR.out.cpg_mask
+        .join(RASTAIR.out.cpg_mask_tbi)
 
     if (mutect2) {
         if (params.genome != 'GRCh38') {
-            log.error("--somatic is only supported for --genome GRCh38 (got '${params.genome}'): the Mutect2 resources are GRCh38")
+            log.error("--run_gatk ${gatk_mode} (Mutect2) is only supported for --genome GRCh38 (got '${params.genome}'): the Mutect2 resources are GRCh38")
             exit(1)
         }
         // resources: a command-line value wins, otherwise the genome config (conf/genomes_*.config)
         def m2_res = [ 'germline_resource', 'pon', 'contam_ref' ].collectEntries { k -> [ (k): (params[k] ?: getGenomeAttribute(k)) ] }
         def m2_missing = [ 'germline_resource', 'pon' ].findAll { k -> !m2_res[k] }
         if (m2_missing) {
-            log.error("--somatic: genome config for GRCh38 does not define: ${m2_missing.join(', ')}")
+            log.error("--run_gatk ${gatk_mode} (Mutect2): genome config for GRCh38 does not define: ${m2_missing.join(', ')}")
             exit(1)
         }
-
-        ch_cpg_mask = RASTAIR.out.cpg_mask
-            .join(RASTAIR.out.cpg_mask_tbi)
 
         MUTECT2(
             FASTQUORUM.out.bam,
@@ -252,22 +287,18 @@ workflow JAXGT_5BASETAPS {
             m2_res.contam_ref,
         )
 
-        ch_vc_metrics_csv  = MUTECT2.out.vc_metrics_csv
-        ch_gatk_mqc_files  = MUTECT2.out.mqc_files
-        ch_vc_snp_vcf      = MUTECT2.out.snp_vcf
-        ch_vc_snp_tbi      = MUTECT2.out.snp_tbi
-        ch_vc_indel_vcf    = MUTECT2.out.indel_vcf
-        ch_vc_indel_tbi    = MUTECT2.out.indel_tbi
+        ch_m2_mqc_files = MUTECT2.out.mqc_files
+        ch_ann_indexed = ch_ann_indexed
+            .mix(MUTECT2.out.snp_vcf.join(MUTECT2.out.snp_tbi).map { meta, vcf, tbi -> [ meta, 'mutect2.PASS-SNP', vcf, tbi ] })
+            .mix(MUTECT2.out.indel_vcf.join(MUTECT2.out.indel_tbi).map { meta, vcf, tbi -> [ meta, 'mutect2.PASS-INDEL', vcf, tbi ] })
     }
-    else if (run_gatk) {
+
+    if (run_hc) {
         def hc_gnomad = params.gnomad_af ?: getGenomeAttribute('gnomad_af')
         if (hc_orientation && !hc_gnomad) {
-            log.error("hc_orientation: no gnomAD AF-only VCF; set --gnomad_af, define gnomad_af in the genome config, or use --hc_orientation false")
-            exit(1)
+            log.warn("No gnomAD AF-only VCF for --genome ${params.genome}: skipping the HaplotypeCaller 'orientation' and 'low_alt_support' flags. Give --gnomad_af to run them.")
+            hc_orientation = false
         }
-
-        ch_cpg_mask = RASTAIR.out.cpg_mask
-            .join(RASTAIR.out.cpg_mask_tbi)
 
         GATK(
             FASTQUORUM.out.bam,
@@ -281,12 +312,10 @@ workflow JAXGT_5BASETAPS {
             hc_gnomad,
         )
 
-        ch_vc_metrics_csv  = GATK.out.vc_metrics_csv
-        ch_gatk_mqc_files  = GATK.out.mqc_files
-        ch_vc_snp_vcf      = GATK.out.snp_vcf
-        ch_vc_snp_tbi      = GATK.out.snp_tbi
-        ch_vc_indel_vcf    = GATK.out.indel_vcf
-        ch_vc_indel_tbi    = GATK.out.indel_tbi
+        ch_hc_mqc_files = GATK.out.mqc_files
+        ch_ann_indexed = ch_ann_indexed
+            .mix(GATK.out.snp_vcf.join(GATK.out.snp_tbi).map { meta, vcf, tbi -> [ meta, 'haplotypecaller.PASS-SNP', vcf, tbi ] })
+            .mix(GATK.out.indel_vcf.join(GATK.out.indel_tbi).map { meta, vcf, tbi -> [ meta, 'haplotypecaller.PASS-INDEL', vcf, tbi ] })
     }
 
     //
@@ -310,10 +339,6 @@ workflow JAXGT_5BASETAPS {
             exit(1)
         }
 
-        ch_ann_indexed = run_gatk
-            ? ch_vc_snp_vcf.join(ch_vc_snp_tbi).map { meta, vcf, tbi -> [ meta, "${vc_label}-SNP".toString(), vcf, tbi ] }
-                .mix(ch_vc_indel_vcf.join(ch_vc_indel_tbi).map { meta, vcf, tbi -> [ meta, "${vc_label}-INDEL".toString(), vcf, tbi ] })
-            : Channel.empty()
         ch_ann_rastair = RASTAIR.out.rastair_vcf.map { meta, vcf -> [ meta, 'rastair_call', vcf ] }
 
         ANNOTATE_VCF(
@@ -330,21 +355,41 @@ workflow JAXGT_5BASETAPS {
     }
 
     //
-    // MODULE: TAPS_MULTIQC — run MultiQC on explicitly collected outputs after all workflows complete.
+    // MODULE: MultiQC — one report per run type (--run_gatk), each from explicitly collected outputs:
+    //   the base QC (FASTQUORUM, rastair, rastair Ti/Tv) plus the sections of that caller only, so a later run with
+    //   another caller (-resume) leaves the earlier report untouched.
+    //     none     : 5-base_multiqc_report.html
+    //     germline : 5-base_germline_multiqc_report.html   (HaplotypeCaller)
+    //     somatic  : 5-base_somatic_multiqc_report.html    (Mutect2)
+    //     both     : the germline and the somatic report
+    //   Inputs are sorted by file name so that the task hash does not depend on the arrival order (-resume).
     //
-    ch_multiqc_inputs = FASTQUORUM.out.multiqc_files
+    ch_base_mqc = FASTQUORUM.out.multiqc_files
         .mix(RASTAIR.out.multiqc_files)
-        .mix(ch_gatk_mqc_files)
         .mix(TAPS_RASTAIR_TITV.out.mqc.map { it[1] })
-        .flatten()
-        .collect()
 
-    TAPS_MULTIQC(
-        ch_multiqc_inputs,
-        file("${projectDir}/assets/multiqc_config.yml"),
-        file("${projectDir}/assets/JAX_logo_rgb_transparentback.png"),
-    )
+    def mqc_config = file("${projectDir}/assets/multiqc_config.yml")
+    def mqc_logo   = file("${projectDir}/assets/JAX_logo_rgb_transparentback.png")
+
+    // Methods description of each report: the caller sentence and references depend on the report type only
+    def methods_template = params.multiqc_methods_description
+        ? file(params.multiqc_methods_description, checkIfExists: true)
+        : file("${projectDir}/assets/methods_description_template.yml", checkIfExists: true)
+
+    ch_multiqc_reports = Channel.empty()
+    if (!run_hc && !mutect2) {
+        MULTIQC_NONE(ch_base_mqc.mix(methodsMqc(methods_template, 'none')).flatten().toSortedList { it.name }, mqc_config, mqc_logo)
+        ch_multiqc_reports = ch_multiqc_reports.mix(MULTIQC_NONE.out.report)
+    }
+    if (run_hc) {
+        MULTIQC_GERMLINE(ch_base_mqc.mix(ch_hc_mqc_files).mix(methodsMqc(methods_template, 'germline')).flatten().toSortedList { it.name }, mqc_config, mqc_logo)
+        ch_multiqc_reports = ch_multiqc_reports.mix(MULTIQC_GERMLINE.out.report)
+    }
+    if (mutect2) {
+        MULTIQC_SOMATIC(ch_base_mqc.mix(ch_m2_mqc_files).mix(methodsMqc(methods_template, 'somatic')).flatten().toSortedList { it.name }, mqc_config, mqc_logo)
+        ch_multiqc_reports = ch_multiqc_reports.mix(MULTIQC_SOMATIC.out.report)
+    }
 
     emit:
-    multiqc_report = TAPS_MULTIQC.out.report.toList()  // channel: /path/to/multiqc_report.html
+    multiqc_report = ch_multiqc_reports.toList()  // channel: [ /path/to/5-base[_germline|_somatic]_multiqc_report.html, ... ]
 }

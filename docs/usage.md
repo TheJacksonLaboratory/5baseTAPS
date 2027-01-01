@@ -99,7 +99,7 @@ For duplex sequencing (reads from the same source molecule may observe either st
 | Parameters you must set | none | `--groupreadsbyumi_strategy Adjacency --call_min_reads 1 --filter_min_reads 1` (the defaults above are for duplex and stop the run) |
 | Duplex QC (`CollectDuplexSeqMetrics`, duplex yield in the MultiQC report) | produced | not produced |
 | Lambda and pUC19 control genomes | same mode | same mode |
-| Mutect2 (`--somatic`) read-orientation model | no difference: learned and applied during filtering (`orientation` filter label) | no difference: learned and applied during filtering (`orientation` filter label) |
+| Mutect2 (`--run_gatk somatic` or `both`) read-orientation model | no difference: learned and applied during filtering (`orientation` filter label) | no difference: learned and applied during filtering (`orientation` filter label) |
 | HaplotypeCaller | no difference | no difference |
 
 Single-strand run:
@@ -118,11 +118,13 @@ nextflow run . -profile sumner2_apptainer --input samplesheet.csv --genome GRCh3
 
 ### HaplotypeCaller flags: `orientation` and `low_alt_support`
 
+**By default these two flags are applied only with `--genome GRCh38`** (or `hg38`, which is redirected to it), because the gnomAD AF-only VCF they need is configured for that genome only. With any other genome, including `CHM13`, they are skipped with a warning. To run them on another genome, give `--gnomad_af` a file in **that genome's coordinates**. The pipeline does not check this: a file from another build does not cause an error, but the flags would be unreliable.
+
 After HaplotypeCaller and the `DRAGENHardQUAL` filter, a PASS C>T or G>A call (single ALT, gnomAD AF absent or below `--hc_orientation_gnomad_af_max`) is checked against the consensus BAM. Calls are **flagged, not removed**: the `FILTER` column changes from `PASS` to the flag name in `<sample>.haplotypecaller.vcf.gz`, and `<sample>.haplotypecaller.PASS*.vcf.gz` hold the records that stay PASS (see [docs/output.md](output.md#8-variant-calls)).
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `--hc_orientation` | `true` | Run the check; needs a gnomAD AF-only VCF (`--gnomad_af`, or `gnomad_af` in the genome config) |
+| `--hc_orientation` | `true` | Run the check; needs a gnomAD AF-only VCF (`--gnomad_af`, or `gnomad_af` in the genome config). Without one the check is skipped (see above) |
 | `--hc_orientation_lr_min` | `3` | `orientation` when the likelihood ratio of artifact (Beta(100,1)) versus balanced (Beta(10,10)) read-pair orientation of the alt reads is at least this |
 | `--hc_orientation_min_alt_reads` | `2` | ... and at least this many reads carry the alt base |
 | `--hc_low_alt_support_min` | `2` | After the orientation check, remaining PASS candidates with fewer reads carrying the alt base get `low_alt_support`; `0` disables |
@@ -131,31 +133,44 @@ After HaplotypeCaller and the `DRAGENHardQUAL` filter, a PASS C>T or G>A call (s
 
 Reads carrying the alt base are counted at aligned bases and at soft-clipped bases, because HaplotypeCaller uses soft-clipped bases.
 
-### Tumor-only variant calling with Mutect2 (`--somatic`)
+### Variant callers (`--run_gatk`)
 
-`--somatic` replaces GATK HaplotypeCaller with tumor-only GATK Mutect2. `--run_gatk false` turns off every GATK variant caller, Mutect2 included, so `--somatic` has no effect then (methylation only). **GRCh38 only** (any other genome stops the run). There is no matched normal: germline variants are handled with the population germline resource (gnomAD AF-only) and a panel of normals, both set in the genome config, plus a contamination estimate from a common-SNP resource.
+| `--run_gatk` | Variant calling | Notes |
+|---|---|---|
+| `germline` (default) | GATK HaplotypeCaller, with the `orientation` and `low_alt_support` flags | all genomes; the two flags are applied by default only with `GRCh38` |
+| `somatic` | tumor-only GATK Mutect2 | GRCh38 only |
+| `both` | HaplotypeCaller and Mutect2 side by side | GRCh38 only; neither caller uses the other's output, so they run in parallel; costs both callers' compute |
+| `none` | none (methylation only) | |
+
+Both callers read the same consensus BAM and the same rastair CpG mask, and write files with the same structure (`<sample>.haplotypecaller.*`, `<sample>.mutect2.*`, see [docs/output.md](output.md#8-variant-calls)). With `--annotate_vcf`, the PASS SNP and INDEL files of each caller that ran are annotated.
+
+**Older options (deprecated, still accepted with a warning):** `--run_gatk true` = `germline`, `--run_gatk false` = `none`, `--somatic` = `--run_gatk somatic` (with `--run_gatk none` it has no effect; with `somatic` or `both` it is ignored).
+
+### Tumor-only variant calling with Mutect2
+
+`--run_gatk somatic` (or `both`) runs tumor-only GATK Mutect2. **GRCh38 only** (any other genome stops the run). There is no matched normal: germline variants are handled with the population germline resource (gnomAD AF-only) and a panel of normals, both set in the genome config, plus a contamination estimate from a common-SNP resource.
 
 - The same consensus BAM and the same rastair CpG mask are used as for HaplotypeCaller; CpG sites are excluded from calling.
 - Calls are **flagged, not removed**: `FilterMutectCalls` sets the `FILTER` column (`PASS` or the filter names) and every record stays in `<sample>.mutect2.vcf.gz`, as with the HaplotypeCaller flags; the `PASS*` files hold the PASS records.
 - Mutect2 is scattered per chromosome (chr1–22, X, Y) and gathered per sample.
 - FilterMutectCalls uses the germline resource, the panel of normals, the contamination estimate (GetPileupSummaries, CalculateContamination) and a read-orientation model learned from this sample (LearnReadOrientationModel), for duplex and single-strand libraries alike. A record can carry several filter names separated by `;`.
 - The HaplotypeCaller flags (`DRAGENHardQUAL`, the HaplotypeCaller `orientation` and `low_alt_support` checks, the `--hc_*` parameters) do not apply; Mutect2 has its own `orientation` filter.
-- Output files are named like the HaplotypeCaller ones, with `mutect2` in place of `haplotypecaller` (see [docs/output.md](output.md#mutect2---somatic)):
+- Output files are named like the HaplotypeCaller ones, with `mutect2` in place of `haplotypecaller` (see [docs/output.md](output.md#mutect2)):
 
-  | File in `<sample>/variants/` | Records |
+  | File in `<sample>/mutect2/` | Records |
   |---|---|
   | `<sample>.mutect2.vcf.gz` | all calls, `FILTER` set by FilterMutectCalls |
   | `<sample>.mutect2.PASS.vcf.gz` | `FILTER` = `PASS` only, SNPs and INDELs |
-  | `<sample>.mutect2.PASS-SNP.vcf.gz`, `.PASS-INDEL.vcf.gz` | the PASS file split by type |
+  | `<sample>.mutect2.PASS-SNP.vcf.gz`, `.PASS-INDEL.vcf.gz` | the SNPs and INDELs of the PASS file; MNPs are in neither |
   | `<sample>.mutect2.PASS-SNP.annotated.vcf.gz`, `.PASS-INDEL.annotated.vcf.gz` | with `--annotate_vcf` |
 
-  Contamination, segment, filtering-statistics and read-orientation files go to `<sample>/qc/variant_call/`.
-- MultiQC shows bcftools stats of the Mutect2 PASS calls; the "Variant Calling Summary" table is produced only for HaplotypeCaller runs.
+  Contamination, segment, filtering-statistics and read-orientation files go to `<sample>/mutect2/qc/`.
+- MultiQC shows bcftools stats of the Mutect2 PASS calls; the "Variant Calling Summary" table is made from the HaplotypeCaller calls only (`germline` or `both`).
 - Without a matched normal, a germline-type sample will mostly produce germline-flagged calls; the `FILTER` column says which.
 
 ```bash
 nextflow run /path/to/5baseTAPS/main.nf -profile sumner2_apptainer --input samplesheet.csv \
-    --genome GRCh38 --outdir results --somatic true
+    --genome GRCh38 --outdir results --run_gatk somatic     # or: --run_gatk both
 ```
 
 ### Consensus Calling Options
@@ -173,6 +188,22 @@ Options for [`fgbio FilterConsensusReads`](https://fulcrumgenomics.github.io/fgb
 - `--filter_min_baseq` — minimum base quality to retain a consensus base
 - `--filter_max_base_error_rate` — maximum error rate for a single consensus base
 
+### Using a reference other than `GRCh38`
+
+Use `GRCh38` (the default) for human samples unless you need another assembly's coordinates. Some features depend on resource files that are configured for `GRCh38` only, so they are not available with **any other reference**, including other human assemblies (`CHM13`, `GRCh37`, `hg19`) and non-human genomes. `hg38` is redirected to `GRCh38`. Those resource files come with the JAX genome configs (Elion and Sumner2 profiles); a site with its own config has to define them for `GRCh38`, otherwise the same limits apply there.
+
+| Feature | `GRCh38` / `hg38` | Any other `--genome` |
+|---|---|---|
+| Alignment, duplex consensus, methylation calls, QC | yes | yes |
+| HaplotypeCaller germline calls (`--run_gatk germline`, default) | yes | yes |
+| `orientation` and `low_alt_support` flags | yes | **no** (skipped with a warning) |
+| Mutect2 somatic calls (`--run_gatk somatic` or `both`) | yes | **no** (the run stops at startup) |
+| Annotated VCFs (`--annotate_vcf`) | yes | **no** (the run stops at startup) |
+
+**What the missing flags mean:** C>T and G>A calls that would be flagged as conversion or DNA-damage artifacts on `GRCh38` stay `PASS`. Expect more false-positive C>T/G>A SNPs in the `PASS` and `PASS-SNP` VCFs and in the MultiQC variant counts, and do not compare those counts with `GRCh38` runs. `--gnomad_af` turns the flags on if you give a gnomAD AF-only VCF in **your reference's coordinates**.
+
+Coordinates differ between assemblies, so positions and region files cannot be shared between runs on different references. Pipeline 1.0.0 used `CHM13` by default: add `--genome CHM13` to continue a project started that way.
+
 ### Reference Genome Options
 
 **Pre-built genomes** (use `--genome <key>`):
@@ -181,8 +212,10 @@ Options for [`fgbio FilterConsensusReads`](https://fulcrumgenomics.github.io/fgb
 
 | Key | Species | Assembly | Source |
 |-----|---------|----------|--------|
-| `CHM13` | *Homo sapiens* | T2T-CHM13v2 | UCSC **(default)** |
-| `GRCh38` | *Homo sapiens* | GRCh38 | NCBI |
+| `GRCh38` | *Homo sapiens* | GRCh38 | NCBI **(default)** |
+| `CHM13` | *Homo sapiens* | T2T-CHM13v2 | UCSC |
+
+`CHM13` has no Mutect2 or annotation resources and, by default, no HaplotypeCaller orientation check.
 
 These genomes have BWAmem2 indices pre-built and validated on the JAX HPC. Other keys below follow the standard iGenomes path convention and require BWAmem2 indices to be built locally.
 
@@ -195,7 +228,7 @@ These genomes have BWAmem2 indices pre-built and validated on the JAX HPC. Other
 | `CHM13`  | T2T-CHM13v2 | UCSC |
 | `GRCh38` | GRCh38 | NCBI |
 | `GRCh37` | GRCh37 | Ensembl |
-| `hg38` | hg38 | UCSC |
+| `hg38` | redirected to `GRCh38` (same chr1–22, X and Y sequence; other contigs differ) | NCBI |
 | `hg19` | hg19 | UCSC |
 
 **Mus musculus**
@@ -324,16 +357,16 @@ nextflow run /path/to/5baseTAPS/main.nf ... --genome GRCh38 --annotate_vcf true
 
 | Input VCF | New annotated file | Location |
 |-----------|--------------------|----------|
-| `<sample>.haplotypecaller.PASS-SNP.vcf.gz` | `<sample>.haplotypecaller.PASS-SNP.annotated.vcf.gz` (+ `.tbi`) | `<sample>/variants/` |
-| `<sample>.haplotypecaller.PASS-INDEL.vcf.gz` | `<sample>.haplotypecaller.PASS-INDEL.annotated.vcf.gz` (+ `.tbi`) | `<sample>/variants/` |
-| `<sample>.rastair_call.vcf.gz` | `<sample>.rastair_call.annotated.vcf.gz` (+ `.tbi`) | `<sample>/methylation/` |
+| `<sample>.haplotypecaller.PASS-SNP.vcf.gz` | `<sample>.haplotypecaller.PASS-SNP.annotated.vcf.gz` (+ `.tbi`) | `<sample>/haplotypecaller/` |
+| `<sample>.haplotypecaller.PASS-INDEL.vcf.gz` | `<sample>.haplotypecaller.PASS-INDEL.annotated.vcf.gz` (+ `.tbi`) | `<sample>/haplotypecaller/` |
+| `<sample>.rastair_call.vcf.gz` | `<sample>.rastair_call.annotated.vcf.gz` (+ `.tbi`) | `<sample>/rastair/` |
 
-With `--somatic` the GATK files are `<sample>.mutect2.PASS-SNP.annotated.vcf.gz` and `<sample>.mutect2.PASS-INDEL.annotated.vcf.gz`. Only PASS records are annotated; flagged calls stay only in `<sample>.<caller>.vcf.gz`, without annotation.
+With `--run_gatk somatic` the GATK files are `<sample>.mutect2.PASS-SNP.annotated.vcf.gz` and `<sample>.mutect2.PASS-INDEL.annotated.vcf.gz`; with `both`, the files of both callers are annotated. Only PASS records are annotated; flagged calls stay only in `<sample>.<caller>.vcf.gz`, without annotation. Mutect2 MNPs are in neither PASS-SNP nor PASS-INDEL, so they are not annotated; they are in `<sample>.mutect2.PASS.vcf.gz`.
 
 **What is a subset of the original**
 
 * **`--annotate_chroms` applies to all three annotated files** (GATK SNP, GATK INDEL and rastair). Only the listed chromosomes are annotated; records on any other chromosome are **left out** of the annotated files, not kept unannotated. The default is `chr1`–`chr22`, `chrX`, `chrY`. Give a shorter list to annotate only some chromosomes (for example `--annotate_chroms chr1,chr2`, which also means fewer tasks), or add contigs if you need them. The names must match the VCF contig names exactly (`chr1`, not `1`).
-* With the default list, the GATK annotated files contain the same records as the corresponding PASS VCFs, because HaplotypeCaller and Mutect2 only call `chr1`–`chr22`, `chrX`, `chrY`. With a shorter list they contain only the listed chromosomes.
+* With the default list, the GATK annotated files contain the same records as the corresponding PASS-SNP and PASS-INDEL VCFs, because HaplotypeCaller and Mutect2 only call `chr1`–`chr22`, `chrX`, `chrY`. With a shorter list they contain only the listed chromosomes.
 * **The rastair annotated file is always a subset of `rastair_call.vcf.gz`.** The original is mostly CpG methylation rows with no variant (`ALT=.`); only records with a real ALT allele are annotated and kept, and only on the chromosomes in `--annotate_chroms`. With the default list, variant records on other contigs (alt, random, unplaced) are not in the annotated file.
 
 **Requirements**
@@ -408,7 +441,7 @@ Create a file (e.g. `params.yaml`) with your parameters:
 ```yaml
 input: '/path/to/samplesheet.csv'
 outdir: './results/'
-genome: 'CHM13'
+genome: 'GRCh38'
 filter_min_reads: '1 0 0'
 ```
 
@@ -423,7 +456,7 @@ nextflow run /path/to/5baseTAPS/main.nf -profile sumner2_apptainer -params-file 
 Pin a specific pipeline version with `-r`:
 
 ```bash
-nextflow run /path/to/5baseTAPS/main.nf -r 1.0.0 ...
+nextflow run /path/to/5baseTAPS/main.nf -r 2.0.0 ...
 ```
 
 The version is recorded in all pipeline reports and the MultiQC summary.

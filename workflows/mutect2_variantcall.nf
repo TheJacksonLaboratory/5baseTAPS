@@ -14,6 +14,8 @@ include { GATK4_CALCULATECONTAMINATION        } from '../modules/local/gatk4/cal
 include { GATK4_FILTERMUTECTCALLS             } from '../modules/local/gatk4/filtermutectcalls/main'
 include { BCFTOOLS_SPLITPASS as MUTECT2_SPLITPASS } from '../modules/local/bcftools/splitpass/main'
 include { BCFTOOLS_STATS as MUTECT2_BCFTOOLS_STATS } from '../modules/local/bcftools/stats/main'
+include { TAPS_VC_METRICS as MUTECT2_VC_METRICS } from '../modules/local/taps_vc_metrics/main'
+include { MUTECT2_METRICS                     } from '../modules/local/mutect2_metrics/main'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -29,7 +31,8 @@ include { BCFTOOLS_STATS as MUTECT2_BCFTOOLS_STATS } from '../modules/local/bcft
       5. FilterMutectCalls          : FLAGS calls (FILTER set), nothing is removed; published as <sample>.mutect2.vcf.gz
                                       (all records with their FILTER values, like <sample>.haplotypecaller.vcf.gz)
       6. SplitPass                  : <sample>.mutect2.PASS.vcf.gz and .PASS-SNP / .PASS-INDEL .vcf.gz = records whose FILTER is exactly PASS
-      7. bcftools stats             : on the PASS VCF
+      7. bcftools stats             : on the PASS VCF (MultiQC sample <sample>), plus the somatic Variant Calling Summary,
+                                      Mutect2 Filtering (FilterMutectCalls statistics) and Mutect2 Contamination sections
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 // Gather the scattered per-chromosome outputs of one sample: [ id, groupKey(meta), [files] ]
@@ -172,6 +175,25 @@ workflow MUTECT2_VARIANTCALL {
     ch_versions      = ch_versions.mix(MUTECT2_BCFTOOLS_STATS.out.versions)
     ch_multiqc_files = ch_multiqc_files.mix(MUTECT2_BCFTOOLS_STATS.out.stats.map { it[1] }.collect())
 
+    //
+    // MODULE: somatic variant summary for MultiQC (own section, next to the germline one with --run_gatk both)
+    //
+    MUTECT2_VC_METRICS(MUTECT2_BCFTOOLS_STATS.out.stats)
+    ch_versions      = ch_versions.mix(MUTECT2_VC_METRICS.out.versions)
+    ch_multiqc_files = ch_multiqc_files.mix(MUTECT2_VC_METRICS.out.mqc.map { it[1] }.flatten())
+
+    //
+    // MODULE: FilterMutectCalls statistics and contamination estimate for MultiQC (own sections)
+    //
+    MUTECT2_METRICS(
+        byId(GATK4_FILTERMUTECTCALLS.out.filtering_stats)
+            .join(ch_contam)
+            .join(ch_bam.map { meta, bam -> [ meta.id, meta ] })
+            .map { id, stats, contam, meta -> [ meta, stats, contam ] }
+    )
+    ch_versions      = ch_versions.mix(MUTECT2_METRICS.out.versions)
+    ch_multiqc_files = ch_multiqc_files.mix(MUTECT2_METRICS.out.mqc.map { it[1] }.flatten())
+
     softwareVersionsToYAML(ch_versions)
         .collectFile(
             storeDir: "${params.outdir}/pipeline_info",
@@ -179,6 +201,7 @@ workflow MUTECT2_VARIANTCALL {
             sort: true,
             newLine: true,
         )
+        .set { ch_collated_versions }
 
     emit:
     snp_vcf        = MUTECT2_SPLITPASS.out.snp_vcf      // [ val(meta), path(*.mutect2.PASS-SNP.vcf.gz)           ]
@@ -189,7 +212,7 @@ workflow MUTECT2_VARIANTCALL {
     tbi_all        = GATK4_FILTERMUTECTCALLS.out.tbi
     vcf_raw        = MUTECT2_MERGEVCFS.out.vcf          // [ val(meta), path(raw merged VCF, not published) ]
     tbi_raw        = MUTECT2_MERGEVCFS.out.tbi
-    vc_metrics_csv = Channel.empty()                    // the HaplotypeCaller-specific VC summary is not produced
-    mqc_files      = ch_multiqc_files
+    vc_metrics_csv = MUTECT2_VC_METRICS.out.mqc          // [ val(meta), path(*_mutect2_variant_calling_mqc.tsv) ]
+    mqc_files      = ch_multiqc_files.mix(ch_collated_versions)   // channel: path(*_mqc.tsv) + this workflow's software versions file
     versions       = ch_versions
 }

@@ -35,7 +35,7 @@ process BCFTOOLS_ANNOTATERESOURCES {
     # variant positions; an empty chromosome gets one dummy position so the header still
     # receives the new INFO definitions and chunks concatenate cleanly
     bcftools query -f '%CHROM\\t%POS\\n' chunk.vcf.gz | uniq > sites.tsv
-    [ -s sites.tsv ] || printf '${chrom}\\t1\\n' > sites.tsv
+    [ -s sites.tsv ] || printf '${chrom}\\t1\\n' >| sites.tsv
 
     bcftools annotate -a ${dbsnp} -c ID \\
         -R sites.tsv --regions-overlap 0 chunk.vcf.gz -O z -o s1.vcf.gz

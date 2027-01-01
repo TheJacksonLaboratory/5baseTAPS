@@ -13,19 +13,25 @@ process TAPS_MULTIQC {
     path multiqc_logo
 
     output:
-    path "5-baseTAPS_multiqc_report.html", emit: report
-    path "*_data",                         emit: data
-    path "*_plots",                        emit: plots,    optional: true
-    path "versions.yml",                   emit: versions
+    path "*_multiqc_report.html", emit: report
+    path "*_data",                emit: data
+    path "*_plots",               emit: plots,    optional: true
+    path "versions.yml",          emit: versions
 
     when:
     task.ext.when == null || task.ext.when
 
     script:
+    // One report per run type (conf/modules.config): ext.prefix is the file name stem, ext.title the report title, ext.subtitle the line below it (run type and caller)
+    def prefix = task.ext.prefix ?: '5-base'
+    def title  = task.ext.title  ? "--title '${task.ext.title}'" : ''
+    def subtitle = task.ext.subtitle ? "--cl-config 'subtitle: \"${task.ext.subtitle}\"'" : ''
     """
     multiqc . \\
         --outdir . \\
-        --filename 5-baseTAPS_multiqc_report \\
+        --filename ${prefix}_multiqc_report \\
+        ${title} \\
+        ${subtitle} \\
         --force \\
         --config ${multiqc_config} \\
         --cl-config 'custom_logo: "${multiqc_logo}"'
@@ -38,9 +44,10 @@ process TAPS_MULTIQC {
     """
 
     stub:
+    def prefix = task.ext.prefix ?: '5-base'
     """
-    touch 5-baseTAPS_multiqc_report.html
-    mkdir -p 5-baseTAPS_multiqc_report_data
+    touch ${prefix}_multiqc_report.html
+    mkdir -p ${prefix}_multiqc_report_data
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         multiqc: 1.35
